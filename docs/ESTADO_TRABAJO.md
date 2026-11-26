@@ -1,10 +1,11 @@
 # Estado de trabajo
 
-Ultima edicion documental: 2026-11-19 10:03:19 +01:00 (Europe/Madrid).
-Motivo: cierre local previo a CRM. Verificacion npm de hoy registrada por separado.
+Ultima edicion documental: 2026-11-26 10:39:10 +01:00 (Europe/Madrid).
+Motivo: registrar autorizacion de commit/push del parche Effect para la alerta 46.
+Reverificacion: 2026-11-26 10:30:26 a 10:33:21 +01:00; evidencia detallada en el informe 46.
 Norma obligatoria: [documentacion y trazabilidad](./NORMA_DOCUMENTACION.md).
 
-Actualizado: 2026-11-19. Este indice prevalece para el estado y el orden de
+Actualizado: 2026-11-26. Este indice prevalece para el estado y el orden de
 trabajo; los informes fechados conservan la evidencia historica, no son una
 autorizacion para publicar ni una garantia de estado actual de Render.
 
@@ -106,6 +107,27 @@ despues de S5 por instruccion expresa del usuario. T1-T3 de estabilidad
 fueron publicados en db21b48; el ahorro real requiere evidencias de Render.
 
 ## Publicacion y siguiente paso
+
+Autorizacion del usuario registrada el 26 a las 10:39:10 +01:00: crear commit
+y subir a main la correccion de Effect y sus pruebas/documentacion. La hora
+de verificacion anterior no cambia por esta edicion. Confirmar SHA remoto
+tras push; el despliegue Render sigue a cargo del usuario. Sin nuevas variables
+ni migraciones para este parche. El estado previo siguiente es historico.
+
+Estado vigente del 26: Effect 3.22.5 corrige localmente la alerta 46; lint,
+303 tests API, builds y test:toolchain aprobados; audit completo/runtime 0.
+40 E2E e instalacion limpia aprobadas el 20 (no se atribuyen al dia 26).
+Pendiente commit/push autorizado y cierre remoto, no pendiente implementacion.
+Ninguna nueva variable o migracion. [Evidencia](./REVISION_ALERTA_46_2026-11-20.md).
+Esta correccion de seguridad precede a CRM/audio; no se cambian prioridades.
+Las notas siguientes conservan la situacion previa del 20.
+
+Actualizacion del 20: 1e08b7c ya esta publicado y confirmado en main remoto.
+El usuario se encarga del despliegue; no se declara desplegado ese SHA aun.
+Se reviso la nueva alerta 46 (effect 3.21.0, high, parche 3.22.1), pendiente de
+corregir y probar. [Informe](./REVISION_ALERTA_46_2026-11-20.md).
+El cero de npm del 19 es evidencia historica, no resultado de esta revision.
+Las notas de cierre local siguientes describen la situacion previa al push.
 
 La entrega 0d34e9f ya esta en main y el usuario confirma su despliegue. No hay
 que repetir ese despliegue por esta auditoria. El ajuste posterior de rangos
