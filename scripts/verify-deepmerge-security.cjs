@@ -1,10 +1,15 @@
 const assert = require('node:assert/strict');
 const { resolve } = require('node:path');
 const { createRequire } = require('node:module');
-const packageRequire = createRequire(resolve(process.env.AUDIT_DEPENDENCY_ROOT || resolve(__dirname, '..'), 'package.json'));
-const consumers = ['fork-ts-checker-webpack-plugin', '@jest/core', 'jest-cli', 'create-jest'];
-const installed = () => consumers.map(name => {
-  const load = createRequire(packageRequire.resolve(name + '/package.json'));
+const packageRequire = createRequire(resolve(process.env.AUDIT_DEPENDENCY_ROOT || resolve(__dirname, '..'), 'apps/api/package.json'));
+const nestRequire = createRequire(packageRequire.resolve('@nestjs/cli/package.json'));
+const coreRequire = createRequire(packageRequire.resolve('@jest/core/package.json'));
+const consumers = [
+  ['fork-ts-checker-webpack-plugin', nestRequire],
+  ['jest-config', coreRequire],
+];
+const installed = () => consumers.map(([name, parentRequire]) => {
+  const load = createRequire(parentRequire.resolve(name + '/package.json'));
   const fn = load('deepmerge');
   const attacked = JSON.parse('{"__proto__":{"mordidaPoisoned":true}}');
   assert.equal(Object.getPrototypeOf(fn(attacked, {})), Object.prototype, name);

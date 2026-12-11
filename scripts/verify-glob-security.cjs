@@ -82,6 +82,18 @@ if (process.argv[2] !== "--child") {
     assert.deepEqual(normalize(glob.sync("**/*.json", { cwd: root })), [
       "space dir/c.json",
     ]);
+    const literalRoot = path.join(root, "root{a,b}");
+    fs.mkdirSync(literalRoot);
+    fs.writeFileSync(path.join(literalRoot, "keep.txt"), "fixture");
+    fs.writeFileSync(path.join(literalRoot, "skip.txt"), "fixture");
+    assert.deepEqual(normalize(glob.sync("**/*.txt", {
+      cwd: literalRoot,
+      root: literalRoot,
+      ignore: "/skip.txt",
+    })), ["keep.txt"], "Absolute ignores must preserve literal braces in cwd");
+    const amplifiedIgnore = Array.from({ length: 14 }, (_, i) => `**/../x${i}/y${i}`).join("/");
+    assert.throws(() => glob.sync("*", { cwd: root, ignore: [amplifiedIgnore], platform: "posix" }), RangeError,
+      "Ignore expansion must be bounded like normal patterns");
     const controller = new AbortController();
     const reason = new Error("bounded-glob-probe");
     let reads = 0;
@@ -109,7 +121,7 @@ if (process.argv[2] !== "--child") {
     console.log(
       JSON.stringify({
         baseline,
-        compatibilityCases: 4,
+        compatibilityCases: 6,
         reads,
         atReject,
         readsAfterReject: reads - atReject,
@@ -124,5 +136,9 @@ if (process.argv[2] !== "--child") {
       console.error(err);
       process.exitCode = 1;
     })
-    .finally(() => fs.rmSync(root, { recursive: true, force: true }));
+    .finally(() => {
+      const inside = path.relative(fs.realpathSync(os.tmpdir()), fs.realpathSync(root));
+      assert.ok(inside.startsWith("mordida-glob-") && !inside.includes("..") && !path.isAbsolute(inside));
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    });
 }

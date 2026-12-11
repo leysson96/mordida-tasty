@@ -1,15 +1,27 @@
 # Estado de trabajo
 
-Ultima edicion documental: 2026-11-26 10:39:10 +01:00 (Europe/Madrid).
-Motivo: registrar autorizacion de commit/push del parche Effect para la alerta 46.
-Reverificacion: 2026-11-26 10:30:26 a 10:33:21 +01:00; evidencia detallada en el informe 46.
+Ultima edicion documental: 2026-12-11 22:11:36 +01:00 (Europe/Madrid).
+Motivo: usuario autoriza publicar exclusivamente el parche de seguridad de diciembre.
+Verificacion T4: 2026-12-11 16:50:02-22:08:26 +01:00, con esperas/reanudaciones.
+Control previo T5 iniciado 22:11:36 +01:00: main remoto 24c48f2, lock igual a T4.
 Norma obligatoria: [documentacion y trazabilidad](./NORMA_DOCUMENTACION.md).
 
-Actualizado: 2026-11-26. Este indice prevalece para el estado y el orden de
+Actualizado: 2026-12-11. Este indice prevalece para el estado y el orden de
 trabajo; los informes fechados conservan la evidencia historica, no son una
 autorizacion para publicar ni una garantia de estado actual de Render.
 
 ## Estado operativo y auditoria actual
+
+PRIORIDAD VIGENTE: SEG-DIC-T1/T2/T3/T4 completadas localmente; T5 autorizada
+por el usuario y preparada para commit/push a main. No afirmar despliegue por
+ese push: Render lo gestiona el usuario. [Plan](../specs/seguridad-diciembre-2026.md)
+y [verificacion final](./SEG_DIC_T4_2026-12-11.md).
+Audit completo/runtime0, grafo valido, 303 tests API y 81 E2E aprobados con
+un skip intencional; lint/builds aprobados. Pruebas API/pagos simulados en E2E.
+El parche NO incluye optimizacion CRM T7, codigo de negocio, schema ni .env.
+CRM/audio pausados, preservados en el workspace original separado. Tras cerrar
+la publicacion, retomar su checkpoint local y revalidar sobre la nueva base.
+Las notas de noviembre siguientes son historicas, no incidencias actuales.
 
 El usuario confirma el 18 que Render esta activo y funcional y que no ha
 vuelto a caer desde el ultimo incidente. No existe una caida actual demostrada.

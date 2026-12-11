@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { mockMordidaApi } from "./mordida-fixtures";
 
+test.beforeEach(async ({ page }) => {
+  // Friday inside the active fixture window; expiry is controlled by each scenario.
+  await page.clock.setFixedTime(new Date("2026-10-30T12:00:00.000Z"));
+});
+
 test("inactive and expired promotions stay hidden while menu works", async ({
   page,
 }) => {
