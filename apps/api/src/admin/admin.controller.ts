@@ -318,6 +318,34 @@ export class AdminController {
     return result.order;
   }
 
+  // === EST-07A: recuperación temporal de recibos pendientes ===
+  // Este endpoint se elimina tras la primera ejecución en producción.
+  @Post("recover-receipts")
+  async recoverReceipts(
+    @CurrentUser() user: { id: string },
+    @Req() request: Request,
+  ) {
+    const result = await this.paymentsService.recoverUnsentReceipts();
+
+    await this.auditService.log({
+      actorId: user.id,
+      action: "receipt.recover",
+      entity: "stripe_event",
+      metadata: {
+        recovered: result.recovered,
+        failed: result.failed,
+      },
+      ip: request.ip,
+      userAgent: request.headers["user-agent"],
+    });
+
+    return {
+      recovered: result.recovered,
+      failed: result.failed,
+      note: "Endpoint temporal. Se eliminará tras la recuperación de EST-07A.",
+    };
+  }
+
   @Get("products")
   products() {
     return this.productsService.listAdminProducts();
