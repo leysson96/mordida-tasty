@@ -1,7 +1,7 @@
 # Estado de trabajo
 
-Ultima edicion documental: 2026-12-13 19:56:05 +01:00 (Europe/Madrid).
-Motivo: CRM T7 completado y publicado en wip/crm-t7-cierre.
+Ultima edicion documental: 2026-12-13 20:07:23 +01:00 (Europe/Madrid).
+Motivo: CRM T7 integrado a main en f56bcdd y publicado.
 Auditoria npm/preparacion: 2026-12-05 12:23:44-12:26:04 +01:00.
 GitHub/estado reconfirmados: 2026-12-05 12:39:04-12:42:33 +01:00.
 Seguridad publicada en main ec752fa; cierre remoto verificado 2026-12-12.
@@ -15,15 +15,14 @@ autorizacion para publicar ni una garantia de estado actual de Render.
 
 ## Estado operativo y auditoria actual
 
-PRIORIDAD 2026-12-13 19:56:05 +01:00 (Europe/Madrid):
-EST-07A: esquema y migracion probados 2026-12-13 18:16:43–18:18:23
-+01:00 (Europe/Madrid); código implementado y probado 2026-12-13 18:33:07–18:35:00 +01:00 (Europe/Madrid).
-Evidencia `.worktrees/estabilizacion-ec752fa/docs/verificaciones/EST-07.md`.
-CRM T7 completado 2026-12-13 19:55:37 +01:00 (Europe/Madrid). Rama `wip/crm-t7-cierre` publicada en origin.
-- Fallo EST-02-CRM corregido: race condition en test E2E de invitados (espera a que el tab "Invitados" tenga aria-selected="true" antes de verificar "1-1 de 1").
+PRIORIDAD 2026-12-13 20:07:23 +01:00 (Europe/Madrid):
+CRM T7 integrado a main en f56bcdd y publicado.
+- Fusionado wip/crm-t7-cierre sobre main (db8bd07) mediante rama fix/crm-t7-integracion.
+- Fallo EST-02-CRM corregido: race condition en test E2E de invitados (espera a que el tab "Invitados" tenga aria-selected="true").
 - 6 pruebas E2E de CRM pasadas (5 desktop + 1 mobile).
-- 375 pruebas API pasadas, build y lint OK.
-Siguiente: observar producción al reabrir. Continuar con tareas pendientes del plan de estabilización (EST-08 en adelante).
+- 397 pruebas API pasadas, build y lint OK.
+- main ahora en f56bcdd (EST-06, EST-07A y CRM T7).
+Siguiente: usuario decide despliegue de f56bcdd en Render. Continuar con EST-08 en adelante.
 
 HISTORICO 2026-12-13 18:14:32 +01:00 (Europe/Madrid):
 Usuario confirma restaurante cerrado sin trafico ni pedidos nuevos en el
