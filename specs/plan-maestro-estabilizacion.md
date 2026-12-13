@@ -3,10 +3,10 @@
 ## Contexto
 
 Documentado: 2026-12-13 16:26:42 +01:00 (Europe/Madrid).  
-Última actualización: 2026-12-13 19:21:45 +01:00 (Europe/Madrid).
+Última actualización: 2026-12-13 19:56:05 +01:00 (Europe/Madrid).
 Verificación diferencial inicial: 2026-12-13 16:26:29–16:26:42 +01:00 (Europe/Madrid).  
 Base: `ec752fad0ae5ba4c20190bcbffd74da19b4032f4`, despliegue confirmado por el usuario, hora de despliegue no registrada. Sin comprobación independiente de Render.  
-Estado: EST-04 y EST-05 integradas en `main` (7c6681c y 1808566); plan local. CRM T7 pausado en `wip/crm-t7-cierre`. El usuario confirma API y web en Render en `1808566`, hora de despliegue no registrada.  
+Estado: EST-04 y EST-05 integradas en `main` (7c6681c y 1808566); plan local. CRM T7 completado en `wip/crm-t7-cierre` (publicado en origin). El usuario confirma API y web en Render en `1808566`, hora de despliegue no registrada.  
 Alcance: `git worktree list`, `git rev-parse ec752fa`, `git status --short` y `git diff --unified=0 ec752fa` sobre la copia CRM. Sin nuevas pruebas de ejecución en esta ventana.
 
 La [auditoría inicial](../docs/AUDITORIA_FUNCIONAL_2026-12-13.md) se realizó con T7. En la copia CRM no hay cambios en pagos, `order-state.ts` ni web respecto de la base. En `orders.service.ts` solo se añade la creación del índice de cliente y su importación. EST-03 reprodujo F01/F02 en la base aislada. El patrón de pruebas existente está en `apps/api/src/payments/payments.service.spec.ts`.
@@ -77,7 +77,7 @@ Nuevas funcionalidades, rediseño, actualizaciones masivas, migración de plataf
 
 ## Tareas
 
-**EST-18 en observación.** EST-00 a EST-07 documentadas en `.worktrees/estabilizacion-ec752fa/docs/verificaciones/`. EST-02-CRM no se reprodujo al repetir la suite; diagnóstico pendiente. Aplicar EST-17 y EST-18 a cada entrega. EST-06: Stripe Sandbox verificado 2026-12-13 17:55:42–18:06:43 +01:00 (Europe/Madrid); usuario confirma Render API en `f75eb57` y ausencia de pedidos nuevos; agente confirma disponibilidad pública 2026-12-13 18:11:50–18:12:04 +01:00 (Europe/Madrid). EST-07A: Stripe Sandbox y PostgreSQL verificados 2026-12-13 18:16:43–18:35:00 +01:00 (Europe/Madrid); migración `20261213171643_stripe_receipt_delivery` aplicada en Render (confirmada en logs); endpoint `POST /admin/recover-receipts` ejecutado una vez en producción 2026-12-13 19:00–19:05 +01:00 (Europe/Madrid) con resultado `recovered: 0, failed: 17` (sin recibos pendientes); endpoint revertido y eliminado en commit `98aba15`. Observar producción al reabrir. CRM T7 pausado.
+**EST-18 en observación.** EST-00 a EST-07 documentadas en `.worktrees/estabilizacion-ec752fa/docs/verificaciones/`. EST-02-CRM no se reprodujo al repetir la suite; diagnóstico pendiente. Aplicar EST-17 y EST-18 a cada entrega. EST-06: Stripe Sandbox verificado 2026-12-13 17:55:42–18:06:43 +01:00 (Europe/Madrid); usuario confirma Render API en `f75eb57` y ausencia de pedidos nuevos; agente confirma disponibilidad pública 2026-12-13 18:11:50–18:12:04 +01:00 (Europe/Madrid). EST-07A: Stripe Sandbox y PostgreSQL verificados 2026-12-13 18:16:43–18:35:00 +01:00 (Europe/Madrid); migración `20261213171643_stripe_receipt_delivery` aplicada en Render (confirmada en logs); endpoint `POST /admin/recover-receipts` ejecutado una vez en producción 2026-12-13 19:00–19:05 +01:00 (Europe/Madrid) con resultado `recovered: 0, failed: 17` (sin recibos pendientes); endpoint revertido y eliminado en commit `98aba15`. Observar producción al reabrir. CRM T7 completado 2026-12-13 19:55:37 +01:00 (Europe/Madrid). Rama `wip/crm-t7-cierre` publicada en origin.
 
 Rutas: `API` = `apps/api/src`, `WEB` = `apps/web`. `P` = `API/payments/payments.service.ts`, `O` = `API/orders/orders.service.ts`. «+ spec» indica el archivo hermano `.spec.ts` del servicio. Rutas nuevas propuestas se indican como tales.
 
