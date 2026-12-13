@@ -12,6 +12,7 @@ import {
   CashTrustStatus,
   LoyaltyRedemptionStatus,
   OrderPaymentMethod,
+  Order,
   OrderStatus,
   PaymentProvider,
   PaymentStatus,
@@ -1004,9 +1005,9 @@ export class PaymentsService {
   private async processEvent(event: Stripe.Event) {
     switch (event.type) {
       case "checkout.session.completed":
-        await this.handleCheckoutCompleted(
-          event.data.object as Stripe.Checkout.Session,
-        );
+      case "checkout.session.async_payment_succeeded":
+      case "checkout.session.async_payment_failed":
+        await this.handleCheckoutResult(event.data.object, event.type);
         return;
       case "checkout.session.expired":
         await this.handleCheckoutExpired(
@@ -1023,19 +1024,74 @@ export class PaymentsService {
     }
   }
 
-  private async handleCheckoutCompleted(session: Stripe.Checkout.Session) {
+  private async handleCheckoutResult(
+    session: Stripe.Checkout.Session,
+    type:
+      | "checkout.session.completed"
+      | "checkout.session.async_payment_succeeded"
+      | "checkout.session.async_payment_failed",
+  ) {
     const order = await this.findOrderFromSession(session);
     const paymentIntentId = this.stringId(session.payment_intent);
+    const failed = type === "checkout.session.async_payment_failed";
+    const waiting =
+      type === "checkout.session.completed" && session.payment_status === "unpaid";
 
-    await this.prisma.$transaction([
-      this.prisma.order.update({
-        where: { id: order.id },
+    // Completing Checkout does not mean a delayed payment has settled.
+    if (
+      order.paymentMethod !== OrderPaymentMethod.CARD ||
+      session.id !== order.stripeSessionId ||
+      session.amount_total !== order.totalCents ||
+      session.currency?.toLowerCase() !== order.currency.toLowerCase() ||
+      (order.stripePaymentIntentId && order.stripePaymentIntentId !== paymentIntentId) ||
+      (!waiting && !paymentIntentId) ||
+      (!waiting && session.payment_status !== (failed ? "unpaid" : "paid"))
+    ) {
+      await this.prisma.orderStatusHistory.create({
         data: {
-          stripeSessionId: session.id,
-          stripePaymentIntentId: paymentIntentId,
+          orderId: order.id,
+          fromStatus: order.status,
+          toStatus: order.status,
+          note: "Revisar el pago en Stripe: los datos de la sesión no coinciden con el pedido.",
         },
-      }),
-      this.prisma.payment.upsert({
+      });
+      return;
+    }
+
+    if (waiting || !paymentIntentId || order.paidAt || paidOrBeyondStatuses.includes(order.status)) {
+      return;
+    }
+    if (failed) {
+      await this.recordPaymentFailure(order, paymentIntentId);
+      return;
+    }
+
+    const sendReceipt = await this.prisma.$transaction(async (tx) => {
+      // Only one confirmation may advance the same pending order.
+      const claimed = await tx.order.updateMany({
+        where: {
+          id: order.id,
+          status: order.status,
+          paidAt: null,
+          stripeSessionId: session.id,
+          stripePaymentIntentId: order.stripePaymentIntentId,
+          totalCents: order.totalCents,
+          currency: order.currency,
+        },
+        data: { stripePaymentIntentId: paymentIntentId },
+      });
+      if (!claimed.count) {
+        const current = await tx.order.findUniqueOrThrow({
+          where: { id: order.id },
+        });
+        if (current.paidAt || paidOrBeyondStatuses.includes(current.status)) {
+          return false;
+        }
+        // A concurrent failure or cancellation needs fresh validation on retry.
+        throw new InternalServerErrorException("Order changed during settlement.");
+      }
+
+      await tx.payment.upsert({
         where: { stripeSessionId: session.id },
         update: {
           status: PaymentStatus.SUCCEEDED,
@@ -1049,30 +1105,30 @@ export class PaymentsService {
           stripeSessionId: session.id,
           stripePaymentIntentId: paymentIntentId,
         },
-      }),
-    ]);
-
-    if (doNotFulfillAfterPaymentStatuses.includes(order.status)) {
-      await this.prisma.orderStatusHistory.create({
-        data: {
-          orderId: order.id,
-          fromStatus: order.status,
-          toStatus: order.status,
-          note: `Pago recibido despues de ${order.status}. Revisar reembolso manual en Stripe: ${session.id}`,
-        },
       });
-      return;
-    }
 
-    if (!paidOrBeyondStatuses.includes(order.status)) {
+      if (doNotFulfillAfterPaymentStatuses.includes(order.status)) {
+        await tx.orderStatusHistory.create({
+          data: {
+            orderId: order.id,
+            fromStatus: order.status,
+            toStatus: order.status,
+            note: `Pago recibido despues de ${order.status}. Revisar reembolso manual en Stripe: ${session.id}`,
+          },
+        });
+        return false;
+      }
+
       await this.ordersService.transitionOrder(
         order.id,
         OrderStatus.PAID,
         undefined,
         `Stripe checkout completed: ${session.id}`,
+        tx,
       );
-      await this.sendOrderReceiptSafely(order.id);
-    }
+      return true;
+    });
+    if (sendReceipt) await this.sendOrderReceiptSafely(order.id);
   }
 
   private async handleCheckoutExpired(session: Stripe.Checkout.Session) {
@@ -1107,13 +1163,16 @@ export class PaymentsService {
 
   private async handlePaymentFailed(paymentIntent: Stripe.PaymentIntent) {
     const order = await this.findOrderFromPaymentIntent(paymentIntent);
+    if (order) await this.recordPaymentFailure(order, paymentIntent.id);
+  }
 
+  private async recordPaymentFailure(order: Order, paymentIntentId: string) {
     if (
-      !order?.stripeSessionId ||
+      !order.stripeSessionId ||
       order.status !== OrderStatus.PENDING_PAYMENT ||
       order.paidAt ||
       (order.stripePaymentIntentId &&
-        order.stripePaymentIntentId !== paymentIntent.id)
+        order.stripePaymentIntentId !== paymentIntentId)
     ) {
       return;
     }
@@ -1125,7 +1184,7 @@ export class PaymentsService {
       stripeSessionId,
       status: PaymentStatus.PENDING,
       OR: [
-        { stripePaymentIntentId: paymentIntent.id },
+        { stripePaymentIntentId: paymentIntentId },
         { stripePaymentIntentId: null },
       ],
     };
@@ -1143,7 +1202,7 @@ export class PaymentsService {
         },
         data: {
           status: OrderStatus.PAYMENT_FAILED,
-          stripePaymentIntentId: paymentIntent.id,
+          stripePaymentIntentId: paymentIntentId,
         },
       });
       if (!changed.count) return;
@@ -1152,7 +1211,7 @@ export class PaymentsService {
         where: pendingPayment,
         data: {
           status: PaymentStatus.FAILED,
-          stripePaymentIntentId: paymentIntent.id,
+          stripePaymentIntentId: paymentIntentId,
         },
       });
       // The failed attempt is retryable; keep the reward reserved until checkout closes.
@@ -1161,7 +1220,7 @@ export class PaymentsService {
           orderId: order.id,
           fromStatus: OrderStatus.PENDING_PAYMENT,
           toStatus: OrderStatus.PAYMENT_FAILED,
-          note: `Stripe payment failed: ${paymentIntent.id}`,
+          note: `Stripe payment failed: ${paymentIntentId}`,
         },
       });
     });

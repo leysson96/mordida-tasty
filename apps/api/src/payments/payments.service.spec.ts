@@ -285,6 +285,131 @@ describe("PaymentsService", () => {
     expect(prisma.stripeEvent.update).not.toHaveBeenCalled();
   });
 
+  const deferredOrder = {
+    id: "order-1",
+    status: OrderStatus.PENDING_PAYMENT,
+    paymentMethod: OrderPaymentMethod.CARD,
+    totalCents: 1440,
+    currency: "eur",
+    stripeSessionId: "cs_deferred",
+    stripePaymentIntentId: null,
+  };
+
+  function checkoutEvent(type: string, fields: Record<string, unknown> = {}) {
+    return {
+      id: `evt_${type}`,
+      type: `checkout.session.${type}`,
+      data: {
+        object: {
+          id: "cs_deferred",
+          client_reference_id: "order-1",
+          payment_intent: "pi_deferred",
+          payment_status: "paid",
+          amount_total: 1440,
+          currency: "eur",
+          ...fields,
+        },
+      },
+    };
+  }
+
+  it("waits for deferred settlement and sends one receipt on repeated success", async () => {
+    const payments = service();
+    const paid = { ...deferredOrder, status: OrderStatus.PAID, paidAt: new Date() };
+    prisma.order.findUnique
+      .mockResolvedValueOnce(deferredOrder)
+      .mockResolvedValueOnce(deferredOrder)
+      .mockResolvedValueOnce(paid);
+    prisma.order.findUniqueOrThrow.mockResolvedValueOnce(paid);
+    stripe.webhooks.constructEvent
+      .mockReturnValueOnce(checkoutEvent("completed", { payment_status: "unpaid" }))
+      .mockReturnValueOnce(checkoutEvent("async_payment_succeeded"))
+      .mockReturnValueOnce({
+        ...checkoutEvent("async_payment_succeeded"),
+        id: "evt_another_success",
+      });
+
+    await payments.handleWebhook(signedStripeRequest() as never);
+    expect(prisma.payment.upsert).not.toHaveBeenCalled();
+    expect(ordersService.transitionOrder).not.toHaveBeenCalled();
+    expect(mailService.sendOrderReceiptEmail).not.toHaveBeenCalled();
+
+    await payments.handleWebhook(signedStripeRequest() as never);
+    await payments.handleWebhook(signedStripeRequest() as never);
+    expect(ordersService.transitionOrder).toHaveBeenCalledTimes(1);
+    expect(ordersService.transitionOrder).toHaveBeenCalledWith(
+      "order-1", OrderStatus.PAID, undefined, expect.any(String), prisma,
+    );
+    expect(mailService.sendOrderReceiptEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("only sends one receipt when two confirmations read the same pending order", async () => {
+    const payments = service();
+    prisma.order.findUnique.mockResolvedValue(deferredOrder);
+    prisma.order.findUniqueOrThrow.mockResolvedValue({
+      ...deferredOrder,
+      paidAt: new Date(),
+      status: OrderStatus.PAID,
+    });
+    prisma.order.updateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    stripe.webhooks.constructEvent
+      .mockReturnValueOnce(checkoutEvent("completed"))
+      .mockReturnValueOnce(checkoutEvent("async_payment_succeeded"));
+
+    await Promise.all([
+      payments.handleWebhook(signedStripeRequest() as never),
+      payments.handleWebhook(signedStripeRequest() as never),
+    ]);
+
+    expect(prisma.payment.upsert).toHaveBeenCalledTimes(1);
+    expect(ordersService.transitionOrder).toHaveBeenCalledTimes(1);
+    expect(mailService.sendOrderReceiptEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { amount_total: 1439 },
+    { currency: "usd" },
+    { amount_total: null },
+    { payment_status: "no_payment_required" },
+    { payment_intent: null },
+    { id: "cs_other" },
+  ])("holds inconsistent checkout for reconciliation: %j", async (fields) => {
+    prisma.order.findUnique.mockResolvedValueOnce(deferredOrder);
+    stripe.webhooks.constructEvent.mockReturnValueOnce(
+      checkoutEvent("completed", fields),
+    );
+
+    await service().handleWebhook(signedStripeRequest() as never);
+
+    expect(prisma.orderStatusHistory.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        fromStatus: OrderStatus.PENDING_PAYMENT,
+        toStatus: OrderStatus.PENDING_PAYMENT,
+        note: expect.stringContaining("Revisar"),
+      }),
+    });
+    expect(prisma.payment.upsert).not.toHaveBeenCalled();
+    expect(ordersService.transitionOrder).not.toHaveBeenCalled();
+    expect(mailService.sendOrderReceiptEmail).not.toHaveBeenCalled();
+  });
+
+  it("records a deferred payment failure without sending the order to kitchen", async () => {
+    prisma.order.findUnique.mockResolvedValueOnce(deferredOrder);
+    stripe.webhooks.constructEvent.mockReturnValueOnce(
+      checkoutEvent("async_payment_failed", { payment_status: "unpaid" }),
+    );
+    await service().handleWebhook(signedStripeRequest() as never);
+    expect(prisma.payment.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { status: PaymentStatus.FAILED, stripePaymentIntentId: "pi_deferred" },
+      }),
+    );
+    expect(ordersService.transitionOrder).not.toHaveBeenCalled();
+    expect(mailService.sendOrderReceiptEmail).not.toHaveBeenCalled();
+  });
+
   it("records a late paid checkout for a cancelled order without sending it to kitchen", async () => {
     stripe.webhooks.constructEvent.mockReturnValue({
       id: "evt_late_paid",
@@ -295,6 +420,9 @@ describe("PaymentsService", () => {
           client_reference_id: "order-1",
           metadata: { orderId: "order-1" },
           payment_intent: "pi_late_paid",
+          payment_status: "paid",
+          amount_total: 1440,
+          currency: "eur",
         },
       },
     });
@@ -302,6 +430,8 @@ describe("PaymentsService", () => {
       id: "order-1",
       orderNumber: "MT-0001",
       status: OrderStatus.CANCELLED,
+      paymentMethod: OrderPaymentMethod.CARD,
+      stripeSessionId: "cs_late_paid",
       totalCents: 1440,
       currency: "eur",
     });
@@ -340,6 +470,9 @@ describe("PaymentsService", () => {
           client_reference_id: "order-1",
           metadata: { orderId: "order-1" },
           payment_intent: "pi_paid",
+          payment_status: "paid",
+          amount_total: 1440,
+          currency: "eur",
         },
       },
     });
@@ -347,6 +480,8 @@ describe("PaymentsService", () => {
       id: "order-1",
       orderNumber: "MT-0001",
       status: OrderStatus.PENDING_PAYMENT,
+      paymentMethod: OrderPaymentMethod.CARD,
+      stripeSessionId: "cs_paid",
       totalCents: 1440,
       currency: "eur",
     });
@@ -382,6 +517,7 @@ describe("PaymentsService", () => {
       OrderStatus.PAID,
       undefined,
       "Stripe checkout completed: cs_paid",
+      prisma,
     );
     expect(mailService.sendOrderReceiptEmail).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -435,6 +571,7 @@ describe("PaymentsService", () => {
     const order = {
       id: "order-1",
       status: OrderStatus.PENDING_PAYMENT,
+      paymentMethod: OrderPaymentMethod.CARD,
       stripeSessionId: "cs_paid",
       stripePaymentIntentId: "pi_paid",
       totalCents: 1440,
@@ -456,6 +593,8 @@ describe("PaymentsService", () => {
             id: order.stripeSessionId,
             payment_intent: order.stripePaymentIntentId,
             payment_status: "paid",
+            amount_total: order.totalCents,
+            currency: order.currency,
             metadata: { orderId: order.id },
           },
         },
@@ -472,8 +611,8 @@ describe("PaymentsService", () => {
     expect(prisma.stripeEvent.update).toHaveBeenCalledTimes(2);
     expect(prisma.payment.updateMany).not.toHaveBeenCalled();
     expect(prisma.payment.update).not.toHaveBeenCalled();
-    expect(prisma.order.updateMany).not.toHaveBeenCalled();
-    expect(prisma.order.update).toHaveBeenCalledTimes(1);
+    expect(prisma.order.updateMany).toHaveBeenCalledTimes(1);
+    expect(prisma.order.update).not.toHaveBeenCalled();
     expect(ordersService.transitionOrder).toHaveBeenCalledTimes(1);
   });
 

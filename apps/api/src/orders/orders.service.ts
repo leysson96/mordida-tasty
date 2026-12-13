@@ -807,8 +807,9 @@ export class OrdersService {
     toStatus: OrderStatus,
     actorId?: string,
     note?: string,
+    transaction?: Prisma.TransactionClient,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const transition = async (tx: Prisma.TransactionClient) => {
       const order = await tx.order.findUnique({
         where: { id: orderId },
         include: orderInclude,
@@ -885,7 +886,8 @@ export class OrdersService {
       }
 
       return updated;
-    });
+    };
+    return transaction ? transition(transaction) : this.prisma.$transaction(transition);
   }
 
   ensureCustomerCanSee(orderUserId: string | null, user?: AuthenticatedUser) {
