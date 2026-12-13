@@ -16,6 +16,8 @@ describe("PaymentsService", () => {
   const prisma = {
     stripeEvent: {
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
+      findMany: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
       delete: jest.fn(),
@@ -115,6 +117,8 @@ describe("PaymentsService", () => {
       },
     );
     prisma.stripeEvent.findUnique.mockResolvedValue(null);
+    prisma.stripeEvent.findFirst.mockResolvedValue(null);
+    prisma.stripeEvent.findMany.mockResolvedValue([]);
     prisma.stripeEvent.create.mockResolvedValue({});
     prisma.stripeEvent.update.mockResolvedValue({});
     prisma.stripeEvent.delete.mockResolvedValue({});
@@ -608,7 +612,7 @@ describe("PaymentsService", () => {
     await payments.handleWebhook(signedStripeRequest() as never);
     await payments.handleWebhook(signedStripeRequest() as never);
 
-    expect(prisma.stripeEvent.update).toHaveBeenCalledTimes(2);
+    expect(prisma.stripeEvent.update).toHaveBeenCalledTimes(4);
     expect(prisma.payment.updateMany).not.toHaveBeenCalled();
     expect(prisma.payment.update).not.toHaveBeenCalled();
     expect(prisma.order.updateMany).toHaveBeenCalledTimes(1);
@@ -2246,5 +2250,78 @@ describe("PaymentsService", () => {
     );
 
     expect(stripe.refunds.create).not.toHaveBeenCalled();
+  });
+
+  describe("recoverUnsentReceipts", () => {
+    const orderSummary = {
+      id: "order-1",
+      orderNumber: "MT-0001",
+      status: OrderStatus.PAID,
+      customerEmail: "test@example.com",
+      customerName: "Test",
+      customerPhone: "000000000",
+      deliveryMethod: "PICKUP",
+      subtotalCents: 1100,
+      taxCents: 0,
+      totalCents: 1100,
+      taxRate: 0,
+      items: [],
+    };
+
+    it("recovers receipts for processed events that were never sent", async () => {
+      prisma.stripeEvent.findMany.mockResolvedValue([
+        { id: "evt_1", receiptOrderId: "order-1", processedAt: new Date(), receiptSentAt: null, type: "checkout.session.completed" },
+        { id: "evt_2", receiptOrderId: "order-2", processedAt: new Date(), receiptSentAt: null, type: "checkout.session.async_payment_succeeded" },
+      ]);
+      prisma.stripeEvent.findUnique.mockResolvedValue({ id: "evt_1", type: "checkout.session.completed" });
+      prisma.order.findUniqueOrThrow.mockResolvedValue(orderSummary);
+      mailService.sendOrderReceiptEmail.mockResolvedValue(undefined);
+
+      const result = await service().recoverUnsentReceipts();
+
+      expect(result.recovered).toBe(2);
+      expect(result.failed).toBe(0);
+      expect(mailService.sendOrderReceiptEmail).toHaveBeenCalledTimes(2);
+      expect(prisma.stripeEvent.update).toHaveBeenCalledWith({
+        where: { id: "evt_1" },
+        data: { receiptSentAt: expect.any(Date) },
+      });
+    });
+
+    it("does not recover events that already have receiptSentAt", async () => {
+      prisma.stripeEvent.findMany.mockResolvedValue([
+        { id: "evt_1", receiptOrderId: "order-1", processedAt: new Date(), receiptSentAt: new Date(), type: "checkout.session.completed" },
+      ]);
+
+      const result = await service().recoverUnsentReceipts();
+
+      expect(result.recovered).toBe(0);
+      expect(result.failed).toBe(0);
+      expect(mailService.sendOrderReceiptEmail).not.toHaveBeenCalled();
+    });
+
+    it("does not recover events that are not yet processed", async () => {
+      prisma.stripeEvent.findMany.mockResolvedValue([
+        { id: "evt_1", receiptOrderId: "order-1", processedAt: null, receiptSentAt: null, type: "checkout.session.completed" },
+      ]);
+
+      const result = await service().recoverUnsentReceipts();
+
+      expect(result.recovered).toBe(0);
+      expect(result.failed).toBe(0);
+      expect(mailService.sendOrderReceiptEmail).not.toHaveBeenCalled();
+    });
+
+    it("counts events without receiptOrderId as failed", async () => {
+      prisma.stripeEvent.findMany.mockResolvedValue([
+        { id: "evt_1", receiptOrderId: null, processedAt: new Date(), receiptSentAt: null, type: "checkout.session.completed" },
+      ]);
+
+      const result = await service().recoverUnsentReceipts();
+
+      expect(result.recovered).toBe(0);
+      expect(result.failed).toBe(1);
+      expect(mailService.sendOrderReceiptEmail).not.toHaveBeenCalled();
+    });
   });
 });

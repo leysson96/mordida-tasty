@@ -160,7 +160,7 @@ export class PaymentsService {
         undefined,
         "Pedido cubierto por premio de fidelidad",
       );
-      await this.sendOrderReceiptSafely(order.id);
+      await this.sendOrderReceipt(order.id);
 
       return {
         orderNumber: order.orderNumber,
@@ -1007,7 +1007,11 @@ export class PaymentsService {
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded":
       case "checkout.session.async_payment_failed":
-        await this.handleCheckoutResult(event.data.object, event.type);
+        await this.handleCheckoutResult(
+          event.data.object,
+          event.id,
+          event.type,
+        );
         return;
       case "checkout.session.expired":
         await this.handleCheckoutExpired(
@@ -1026,6 +1030,7 @@ export class PaymentsService {
 
   private async handleCheckoutResult(
     session: Stripe.Checkout.Session,
+    eventId: string,
     type:
       | "checkout.session.completed"
       | "checkout.session.async_payment_succeeded"
@@ -1119,6 +1124,11 @@ export class PaymentsService {
         return false;
       }
 
+      await tx.stripeEvent.update({
+        where: { id: eventId },
+        data: { receiptOrderId: order.id },
+      });
+
       await this.ordersService.transitionOrder(
         order.id,
         OrderStatus.PAID,
@@ -1128,7 +1138,7 @@ export class PaymentsService {
       );
       return true;
     });
-    if (sendReceipt) await this.sendOrderReceiptSafely(order.id);
+    if (sendReceipt) await this.sendOrderReceipt(order.id, eventId);
   }
 
   private async handleCheckoutExpired(session: Stripe.Checkout.Session) {
@@ -1426,16 +1436,61 @@ export class PaymentsService {
     });
   }
 
-  private async sendOrderReceiptSafely(orderId: string) {
+  private async sendOrderReceipt(
+    orderId: string,
+    stripeEventId?: string,
+  ): Promise<boolean> {
     try {
       const order = await this.getOrderSummary(orderId);
       await this.mailService.sendOrderReceiptEmail(order);
+      if (stripeEventId) {
+        await this.prisma.stripeEvent.update({
+          where: { id: stripeEventId },
+          data: { receiptSentAt: new Date() },
+        });
+      }
+      return true;
     } catch (error) {
       this.logger.error(
         `Order receipt email failed for ${orderId}`,
         error instanceof Error ? error.stack : undefined,
       );
+      return false;
     }
+  }
+
+  async recoverUnsentReceipts(): Promise<{ recovered: number; failed: number }> {
+    const pending = await this.prisma.stripeEvent.findMany({
+      where: {
+        processedAt: { not: null },
+        receiptSentAt: null,
+        type: {
+          in: [
+            "checkout.session.completed",
+            "checkout.session.async_payment_succeeded",
+          ],
+        },
+      },
+      orderBy: { createdAt: "asc" },
+    });
+
+    let recovered = 0;
+    let failed = 0;
+
+    for (const event of pending) {
+      // Defensa adicional por si el almacén no filtra (mocks, réplicas, etc.).
+      if (event.receiptSentAt) continue;
+      if (!event.processedAt) continue;
+      if (!event.receiptOrderId) {
+        failed++;
+        continue;
+      }
+      const sent = await this.sendOrderReceipt(event.receiptOrderId, event.id);
+      if (sent) recovered++;
+      else failed++;
+    }
+
+    return { recovered, failed };
   }
 
   private includedTaxCents(totalCents: number, taxRate: number) {

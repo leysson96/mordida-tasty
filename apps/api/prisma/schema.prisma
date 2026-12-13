@@ -564,10 +564,13 @@ model PaymentRefund {
 }
 
 model StripeEvent {
-  id          String    @id
-  type        String
-  processedAt DateTime?
-  createdAt   DateTime  @default(now())
+  id               String    @id
+  type             String
+  processedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  receiptOrderId   String?   @unique
+  receiptStartedAt DateTime?
+  receiptSentAt    DateTime?
 }
 
 model Setting {
