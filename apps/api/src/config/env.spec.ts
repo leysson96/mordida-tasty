@@ -3,6 +3,17 @@ import { validateEnvironment } from "./env";
 const totpEncryptionKey = Buffer.alloc(32, 9).toString("base64");
 
 describe("environment validation", () => {
+  it.each([undefined, "false", "1", "TRUE", "true"])(
+    "enables CRM SQL only with explicit true (%s)",
+    (value) => {
+      const env = validateEnvironment({
+        DATABASE_URL: "postgresql://example",
+        JWT_SECRET: "a".repeat(40),
+        CRM_GUEST_SQL_ENABLED: value,
+      });
+      expect(env.CRM_GUEST_SQL_ENABLED).toBe(value === "true");
+    },
+  );
   it("requires email delivery settings in production", () => {
     expect(() =>
       validateEnvironment({
@@ -220,7 +231,9 @@ describe("environment validation", () => {
     );
     expect(() =>
       validateEnvironment({ ...production, TOTP_ENCRYPTION_KEY: "invalid" }),
-    ).toThrow("TOTP_ENCRYPTION_KEY must be exactly 32 bytes encoded as base64.");
+    ).toThrow(
+      "TOTP_ENCRYPTION_KEY must be exactly 32 bytes encoded as base64.",
+    );
   });
 
   it("rejects invalid numeric environment settings", () => {

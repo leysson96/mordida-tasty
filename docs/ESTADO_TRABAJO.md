@@ -1,7 +1,7 @@
 # Estado de trabajo
 
-Ultima edicion documental: 2026-12-13 19:21:45 +01:00 (Europe/Madrid).
-Motivo: EST-07A completado. Endpoint ejecutado en produccion y revertido.
+Ultima edicion documental: 2026-12-13 20:07:23 +01:00 (Europe/Madrid).
+Motivo: CRM T7 integrado a main y publicado.
 Norma obligatoria: [documentacion y trazabilidad](./NORMA_DOCUMENTACION.md).
 
 Actualizado: 2026-12-13. Este indice prevalece para el estado y el orden de
@@ -17,7 +17,12 @@ EST-07A completado en `98aba15` (main y rama de estabilizacion).
 - Endpoint `POST /admin/recover-receipts` ejecutado una vez en produccion el 2026-12-13 19:00–19:05 +01:00 (Europe/Madrid) desde consola de navegador con sesion de administrador autenticada (2FA).
 - Resultado: `recovered: 0, failed: 17` (sin recibos pendientes por recuperar).
 - Endpoint temporal revertido y eliminado en commit `98aba15`.
-Observar produccion al reabrir el restaurante. CRM T7 pausado.
+CRM T7 completado e integrado a main 2026-12-13 20:07:23 +01:00 (Europe/Madrid).
+- Rama `wip/crm-t7-cierre` fusionada sobre `main` (db8bd07) en rama `fix/crm-t7-integracion`.
+- Fallo EST-02-CRM corregido: race condition en test E2E de invitados.
+- 6 pruebas E2E de CRM pasadas (5 desktop + 1 mobile).
+- 397 pruebas API pasadas, build y lint OK.
+- Pendiente: usuario decide despliegue de la rama integrada en Render.
 Evidencia `.worktrees/estabilizacion-ec752fa/docs/verificaciones/EST-07.md`.
 
 El usuario confirma el 18 que Render esta activo y funcional y que no ha

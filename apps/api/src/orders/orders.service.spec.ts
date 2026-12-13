@@ -357,6 +357,14 @@ describe("OrdersService", () => {
           deliveryFeeCents: 390,
           subtotalCents: 2380,
           totalCents: 2770,
+          customerIndex: {
+            create: {
+              email: "cliente@example.com",
+              phone: "+34611752804",
+              name: "Cliente Test",
+              postal: "15001",
+            },
+          },
         }),
       }),
     );

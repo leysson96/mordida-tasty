@@ -431,6 +431,7 @@ model Order {
   payments              Payment[]
   refunds               PaymentRefund[]
   loyaltyRedemption     LoyaltyRedemption?
+  customerIndex         OrderCustomerIndex?
 
   @@index([userId])
   @@index([status])
@@ -456,6 +457,17 @@ model LoyaltyRedemption {
 
   @@index([userId, status])
   @@index([createdAt])
+}
+
+model OrderCustomerIndex {
+  orderId String @id
+  email   String
+  phone   String
+  name    String
+  postal  String?
+  order   Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([email, phone])
 }
 
 model OrderItem {

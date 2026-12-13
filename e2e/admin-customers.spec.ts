@@ -134,6 +134,7 @@ test("CRM separates registered accounts from guest buyers", async ({
   await page.goto("/admin/clientes");
 
   await page.getByRole("tab", { name: "Invitados" }).click();
+  await expect(page.getByRole("tab", { name: "Invitados" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText("1-1 de 1")).toBeVisible();
   await expect(
     page.getByText("Compra Invitada", { exact: true }),

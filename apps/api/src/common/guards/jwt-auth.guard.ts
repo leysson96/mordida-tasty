@@ -37,7 +37,11 @@ function readCookieTokens(request: Request) {
     return [];
   }
 
-  const cookieNames = request.path.startsWith("/admin")
+  const internalRoute = ["/admin", "/privacy/admin"].some(
+    (prefix) =>
+      request.path === prefix || request.path.startsWith(`${prefix}/`),
+  );
+  const cookieNames = internalRoute
     ? [ADMIN_SESSION_COOKIE]
     : [CLIENT_SESSION_COOKIE];
 
