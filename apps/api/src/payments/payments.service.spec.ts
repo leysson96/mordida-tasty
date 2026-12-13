@@ -25,6 +25,7 @@ describe("PaymentsService", () => {
       findFirst: jest.fn(),
       findUniqueOrThrow: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
     },
     payment: {
       upsert: jest.fn(),
@@ -118,6 +119,7 @@ describe("PaymentsService", () => {
     prisma.stripeEvent.update.mockResolvedValue({});
     prisma.stripeEvent.delete.mockResolvedValue({});
     prisma.order.update.mockResolvedValue({});
+    prisma.order.updateMany.mockResolvedValue({ count: 1 });
     prisma.payment.upsert.mockResolvedValue({});
     prisma.payment.updateMany.mockResolvedValue({ count: 1 });
     prisma.payment.update.mockResolvedValue({});
@@ -421,6 +423,97 @@ describe("PaymentsService", () => {
     );
   });
 
+  it("ignores a distinct failure event after checkout succeeds for the same intent", async () => {
+    const payments = service();
+    const order = {
+      id: "order-1",
+      status: OrderStatus.PENDING_PAYMENT,
+      stripeSessionId: "cs_paid",
+      stripePaymentIntentId: "pi_paid",
+      totalCents: 1440,
+      currency: "eur",
+    };
+    prisma.order.findUnique.mockResolvedValueOnce(order);
+    prisma.order.findUniqueOrThrow.mockResolvedValueOnce(order);
+    prisma.order.findFirst.mockResolvedValueOnce({
+      ...order,
+      status: OrderStatus.PAID,
+      paidAt: new Date(),
+    });
+    stripe.webhooks.constructEvent
+      .mockReturnValueOnce({
+        id: "evt_success",
+        type: "checkout.session.completed",
+        data: {
+          object: {
+            id: order.stripeSessionId,
+            payment_intent: order.stripePaymentIntentId,
+            payment_status: "paid",
+            metadata: { orderId: order.id },
+          },
+        },
+      })
+      .mockReturnValueOnce({
+        id: "evt_late_failure",
+        type: "payment_intent.payment_failed",
+        data: { object: { id: order.stripePaymentIntentId } },
+      });
+
+    await payments.handleWebhook(signedStripeRequest() as never);
+    await payments.handleWebhook(signedStripeRequest() as never);
+
+    expect(prisma.stripeEvent.update).toHaveBeenCalledTimes(2);
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
+    expect(prisma.payment.update).not.toHaveBeenCalled();
+    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    expect(prisma.order.update).toHaveBeenCalledTimes(1);
+    expect(ordersService.transitionOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [OrderStatus.CANCELLED, "pi_failed"],
+    [OrderStatus.PENDING_PAYMENT, "pi_new"],
+  ])("ignores an obsolete failure for %s / %s", async (status, intent) => {
+    stripe.webhooks.constructEvent.mockReturnValue({
+      id: "evt_old",
+      type: "payment_intent.payment_failed",
+      data: { object: { id: "pi_failed" } },
+    });
+    prisma.order.findFirst.mockResolvedValueOnce({
+      id: "order-1",
+      status,
+      stripeSessionId: "cs_current",
+      stripePaymentIntentId: intent,
+    });
+
+    await service().handleWebhook(signedStripeRequest() as never);
+
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.stripeEvent.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not record a failure if the payment settled after the lookup", async () => {
+    stripe.webhooks.constructEvent.mockReturnValue({
+      id: "evt_race",
+      type: "payment_intent.payment_failed",
+      data: { object: { id: "pi_race" } },
+    });
+    prisma.order.findFirst.mockResolvedValueOnce({
+      id: "order-1",
+      status: OrderStatus.PENDING_PAYMENT,
+      stripeSessionId: "cs_race",
+      stripePaymentIntentId: "pi_race",
+    });
+    prisma.order.updateMany.mockResolvedValueOnce({ count: 0 });
+
+    await service().handleWebhook(signedStripeRequest() as never);
+
+    expect(prisma.order.updateMany).toHaveBeenCalledTimes(1);
+    expect(prisma.payment.update).not.toHaveBeenCalled();
+    expect(prisma.orderStatusHistory.create).not.toHaveBeenCalled();
+    expect(prisma.loyaltyRedemption.updateMany).not.toHaveBeenCalled();
+  });
+
   it("marks pending payments as failed when Stripe reports a failed intent", async () => {
     stripe.webhooks.constructEvent.mockReturnValue({
       id: "evt_failed",
@@ -434,23 +527,34 @@ describe("PaymentsService", () => {
     prisma.order.findFirst.mockResolvedValue({
       id: "order-1",
       status: OrderStatus.PENDING_PAYMENT,
+      stripeSessionId: "cs_failed",
+      stripePaymentIntentId: "pi_failed",
     });
 
     await service().handleWebhook(signedStripeRequest() as never);
 
-    expect(prisma.order.update).toHaveBeenCalledWith({
-      where: { id: "order-1" },
-      data: { stripePaymentIntentId: "pi_failed" },
+    expect(prisma.order.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: "order-1",
+        status: OrderStatus.PENDING_PAYMENT,
+        paidAt: null,
+        stripeSessionId: "cs_failed",
+        stripePaymentIntentId: "pi_failed",
+      }),
+      data: {
+        status: OrderStatus.PAYMENT_FAILED,
+        stripePaymentIntentId: "pi_failed",
+      },
     });
-    expect(prisma.payment.updateMany).toHaveBeenCalledWith({
+    expect(prisma.payment.update).toHaveBeenCalledWith({
       where: {
         orderId: "order-1",
+        stripeSessionId: "cs_failed",
+        provider: PaymentProvider.STRIPE,
+        status: PaymentStatus.PENDING,
         OR: [
           { stripePaymentIntentId: "pi_failed" },
-          {
-            stripePaymentIntentId: null,
-            status: PaymentStatus.PENDING,
-          },
+          { stripePaymentIntentId: null },
         ],
       },
       data: {
@@ -458,12 +562,14 @@ describe("PaymentsService", () => {
         stripePaymentIntentId: "pi_failed",
       },
     });
-    expect(ordersService.transitionOrder).toHaveBeenCalledWith(
-      "order-1",
-      OrderStatus.PAYMENT_FAILED,
-      undefined,
-      "Stripe payment failed: pi_failed",
-    );
+    expect(prisma.orderStatusHistory.create).toHaveBeenCalledWith({
+      data: {
+        orderId: "order-1",
+        fromStatus: OrderStatus.PENDING_PAYMENT,
+        toStatus: OrderStatus.PAYMENT_FAILED,
+        note: "Stripe payment failed: pi_failed",
+      },
+    });
   });
 
   it("finds a failed Stripe payment by metadata when the intent id was not stored", async () => {
@@ -488,6 +594,8 @@ describe("PaymentsService", () => {
         orderNumber: "MT-0001",
         trackingToken: "track_123",
         status: OrderStatus.PENDING_PAYMENT,
+        stripeSessionId: "cs_metadata",
+        stripePaymentIntentId: null,
       });
 
     await service().handleWebhook(signedStripeRequest() as never);
@@ -502,32 +610,21 @@ describe("PaymentsService", () => {
         trackingToken: "track_123",
       },
     });
-    expect(prisma.order.update).toHaveBeenCalledWith({
-      where: { id: "order-1" },
-      data: { stripePaymentIntentId: "pi_failed_late" },
-    });
-    expect(prisma.payment.updateMany).toHaveBeenCalledWith({
-      where: {
-        orderId: "order-1",
+    expect(prisma.payment.update).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        stripeSessionId: "cs_metadata",
+        status: PaymentStatus.PENDING,
         OR: [
           { stripePaymentIntentId: "pi_failed_late" },
-          {
-            stripePaymentIntentId: null,
-            status: PaymentStatus.PENDING,
-          },
+          { stripePaymentIntentId: null },
         ],
-      },
+      }),
       data: {
         status: PaymentStatus.FAILED,
         stripePaymentIntentId: "pi_failed_late",
       },
     });
-    expect(ordersService.transitionOrder).toHaveBeenCalledWith(
-      "order-1",
-      OrderStatus.PAYMENT_FAILED,
-      undefined,
-      "Stripe payment failed: pi_failed_late",
-    );
+    expect(prisma.orderStatusHistory.create).toHaveBeenCalledTimes(1);
   });
 
   it("creates checkout sessions with Stripe idempotency tied to the order", async () => {

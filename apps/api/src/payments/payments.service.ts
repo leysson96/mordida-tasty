@@ -1095,42 +1095,63 @@ export class PaymentsService {
   private async handlePaymentFailed(paymentIntent: Stripe.PaymentIntent) {
     const order = await this.findOrderFromPaymentIntent(paymentIntent);
 
-    if (!order) {
+    if (
+      !order?.stripeSessionId ||
+      order.status !== OrderStatus.PENDING_PAYMENT ||
+      order.paidAt ||
+      (order.stripePaymentIntentId &&
+        order.stripePaymentIntentId !== paymentIntent.id)
+    ) {
       return;
     }
 
-    await this.prisma.$transaction([
-      this.prisma.order.update({
-        where: { id: order.id },
-        data: { stripePaymentIntentId: paymentIntent.id },
-      }),
-      this.prisma.payment.updateMany({
+    const stripeSessionId = order.stripeSessionId;
+    const pendingPayment = {
+      orderId: order.id,
+      provider: PaymentProvider.STRIPE,
+      stripeSessionId,
+      status: PaymentStatus.PENDING,
+      OR: [
+        { stripePaymentIntentId: paymentIntent.id },
+        { stripePaymentIntentId: null },
+      ],
+    };
+
+    await this.prisma.$transaction(async (tx) => {
+      // Recheck the active attempt under the order write lock, before any effects.
+      const changed = await tx.order.updateMany({
         where: {
-          orderId: order.id,
-          OR: [
-            { stripePaymentIntentId: paymentIntent.id },
-            {
-              stripePaymentIntentId: null,
-              status: PaymentStatus.PENDING,
-            },
-          ],
+          id: order.id,
+          status: OrderStatus.PENDING_PAYMENT,
+          paidAt: null,
+          stripeSessionId,
+          stripePaymentIntentId: order.stripePaymentIntentId,
+          payments: { some: pendingPayment },
         },
+        data: {
+          status: OrderStatus.PAYMENT_FAILED,
+          stripePaymentIntentId: paymentIntent.id,
+        },
+      });
+      if (!changed.count) return;
+
+      await tx.payment.update({
+        where: pendingPayment,
         data: {
           status: PaymentStatus.FAILED,
           stripePaymentIntentId: paymentIntent.id,
         },
-      }),
-    ]);
-
-    if (!paidOrBeyondStatuses.includes(order.status)) {
-      await this.ordersService.transitionOrder(
-        order.id,
-        OrderStatus.PAYMENT_FAILED,
-        undefined,
-        `Stripe payment failed: ${paymentIntent.id}`,
-      );
-      await this.releaseLoyaltyRedemption(order.id);
-    }
+      });
+      await tx.orderStatusHistory.create({
+        data: {
+          orderId: order.id,
+          fromStatus: OrderStatus.PENDING_PAYMENT,
+          toStatus: OrderStatus.PAYMENT_FAILED,
+          note: `Stripe payment failed: ${paymentIntent.id}`,
+        },
+      });
+      await this.releaseLoyaltyRedemption(order.id, tx);
+    });
   }
 
   private async findOrderFromSession(session: Stripe.Checkout.Session) {
@@ -1271,8 +1292,11 @@ export class PaymentsService {
     });
   }
 
-  private async releaseLoyaltyRedemption(orderId: string) {
-    await this.prisma.loyaltyRedemption.updateMany({
+  private async releaseLoyaltyRedemption(
+    orderId: string,
+    tx: Prisma.TransactionClient = this.prisma,
+  ) {
+    await tx.loyaltyRedemption.updateMany({
       where: {
         orderId,
         status: { in: consumedLoyaltyStatuses },
