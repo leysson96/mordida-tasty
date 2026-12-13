@@ -6,6 +6,8 @@ import { CASH_TRUST_INITIAL_REQUIRED_ORDERS } from "../cash-trust/cash-trust.ser
 import { AppEnv } from "../config/env";
 import { CustomersService } from "../customers/customers.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { readGuestCustomerPage } from "./guest-customer-page";
+import { guestCustomerSqlReady } from "./guest-customer-sql-readiness";
 import {
   formatCustomerDisplayId,
   maskCustomerEmail,
@@ -49,6 +51,12 @@ export class AdminCustomersService {
 
   async listCustomers(query: ListAdminCustomersDto) {
     if (query.source === CustomerListSource.GUEST) {
+      if (this.configService.get("CRM_GUEST_SQL_ENABLED", { infer: true }) === true &&
+          query.status !== CustomerAccountStatus.DISABLED &&
+          await guestCustomerSqlReady(this.prisma)) {
+        const page = await readGuestCustomerPage(this.prisma, query);
+        if (page !== null) return page;
+      }
       return this.listGuestCustomers(query);
     }
 

@@ -66,6 +66,56 @@ describe("JWT session guards", () => {
     );
   });
 
+  it.each([
+    "/privacy/admin/data-deletion-requests",
+    "/privacy/admin/data-deletion-requests/request-1/resolve",
+  ])(
+    "uses the staff cookie for the protected privacy route %s",
+    async (path) => {
+      request.path = path;
+      request.headers = {};
+      request.cookies = {
+        mordida_admin_session: "staff-token",
+        mordida_session: "customer-token",
+      };
+      jwtService.verifyAsync.mockResolvedValue({
+        sub: "user-1",
+        email: "cliente@mordida.test",
+        role: Role.ADMIN,
+        sid: "session-1",
+      });
+      const session = await prisma.authSession.findUnique();
+      prisma.authSession.findUnique.mockResolvedValue({
+        ...session,
+        scope: AuthSessionScope.STAFF,
+        user: { ...session.user, role: Role.ADMIN },
+      });
+      await expect(
+        new JwtAuthGuard(jwtService as never, prisma as never).canActivate(
+          context,
+        ),
+      ).resolves.toBe(true);
+      expect(jwtService.verifyAsync).toHaveBeenCalledWith("staff-token");
+      expect(jwtService.verifyAsync).not.toHaveBeenCalledWith("customer-token");
+    },
+  );
+
+  it.each([
+    "/privacy/data-deletion-requests",
+    "/privacy/administrator",
+    "/admin-other",
+  ])("does not accept staff cookies on unrelated route %s", async (path) => {
+    request.path = path;
+    request.headers = {};
+    request.cookies = { mordida_admin_session: "staff-token" };
+    await expect(
+      new JwtAuthGuard(jwtService as never, prisma as never).canActivate(
+        context,
+      ),
+    ).rejects.toThrow(UnauthorizedException);
+    expect(jwtService.verifyAsync).not.toHaveBeenCalled();
+  });
+
   it.each<
     [
       string,

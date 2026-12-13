@@ -35,6 +35,7 @@ export interface AppEnv {
   CRM_FREQUENT_ORDER_THRESHOLD: number;
   CRM_FREQUENT_WINDOW_DAYS: number;
   CRM_INACTIVE_DAYS: number;
+  CRM_GUEST_SQL_ENABLED: boolean;
   SMTP_HOST?: string;
   SMTP_PORT: number;
   SMTP_SECURE: boolean;
@@ -135,8 +136,8 @@ function parseTimezone(value: string | undefined) {
 function hasAnyCloudinaryValue(env: RawEnv) {
   return Boolean(
     env.CLOUDINARY_CLOUD_NAME ||
-      env.CLOUDINARY_API_KEY ||
-      env.CLOUDINARY_API_SECRET,
+    env.CLOUDINARY_API_KEY ||
+    env.CLOUDINARY_API_SECRET,
   );
 }
 
@@ -187,9 +188,7 @@ export function validateEnvironment(env: RawEnv): AppEnv {
     }
 
     if (!env.BREVO_API_KEY && !env.SMTP_HOST) {
-      throw new Error(
-        "Configure BREVO_API_KEY or SMTP_HOST in production.",
-      );
+      throw new Error("Configure BREVO_API_KEY or SMTP_HOST in production.");
     }
 
     if (!hasAnyCloudinaryValue(env) && !env.UPLOAD_DIR) {
@@ -247,6 +246,7 @@ export function validateEnvironment(env: RawEnv): AppEnv {
       120,
     ),
     CRM_DEVELOPING_MAX_ORDERS: crmDevelopingMaxOrders,
+    CRM_GUEST_SQL_ENABLED: env.CRM_GUEST_SQL_ENABLED === "true",
     CRM_FREQUENT_ORDER_THRESHOLD: crmFrequentOrderThreshold,
     CRM_FREQUENT_WINDOW_DAYS: parseIntegerInRange(
       env.CRM_FREQUENT_WINDOW_DAYS,
@@ -274,8 +274,7 @@ export function validateEnvironment(env: RawEnv): AppEnv {
       "SMTP_TIMEOUT_MS",
     ),
     BREVO_API_KEY: env.BREVO_API_KEY,
-    BREVO_API_URL:
-      env.BREVO_API_URL ?? "https://api.brevo.com/v3/smtp/email",
+    BREVO_API_URL: env.BREVO_API_URL ?? "https://api.brevo.com/v3/smtp/email",
     DELIVERY_COVERAGE_MODE: parseDeliveryCoverageMode(
       env.DELIVERY_COVERAGE_MODE,
     ),

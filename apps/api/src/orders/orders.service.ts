@@ -24,6 +24,7 @@ import {
   normalizeCustomerPhone,
   normalizeCustomerPostalCode,
 } from "../common/customer-identifier";
+import { orderCustomerIndexData } from "../common/order-customer-index";
 import { AppEnv } from "../config/env";
 import { recordCashTrustSuccessfulOrder } from "../cash-trust/cash-trust.service";
 import { LEGAL_VERSION } from "../legal/legal-version";
@@ -361,6 +362,14 @@ export class OrdersService {
               trackingToken: this.trackingToken(),
               userId: user?.id,
               customerEmail: normalizeCustomerEmail(dto.customerEmail),
+              customerIndex: {
+                create: orderCustomerIndexData({
+                  customerEmail: dto.customerEmail,
+                  customerPhone,
+                  customerName: dto.customerName,
+                  deliveryPostalCode: deliveryPostalCode ?? null,
+                }),
+              },
               customerName: dto.customerName.trim(),
               customerPhone,
               deliveryMethod: dto.deliveryMethod,

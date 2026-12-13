@@ -8,6 +8,45 @@ import {
   SortDirection,
 } from "./dto/list-admin-customers.dto";
 
+interface GuestGroupFixture {
+  customerEmail: string;
+  customerPhone: string;
+  customerName: string;
+  deliveryPostalCode: string | null;
+  status: OrderStatus;
+  _count: { _all: number };
+  _sum: { totalCents: number | null };
+  _min: { createdAt: Date | null };
+  _max: { createdAt: Date | null };
+}
+
+function guestGroup(
+  overrides: Partial<GuestGroupFixture> = {},
+): GuestGroupFixture {
+  return {
+    customerEmail: "guest@example.test",
+    customerPhone: "+34611752804",
+    customerName: "Invitado",
+    deliveryPostalCode: "15001",
+    status: OrderStatus.DELIVERED,
+    _count: { _all: 1 },
+    _sum: { totalCents: 1001 },
+    _min: { createdAt: new Date("2026-10-01T10:00:00Z") },
+    _max: { createdAt: new Date("2026-10-10T10:00:00Z") },
+    ...overrides,
+  };
+}
+
+function guestQuery(overrides: Partial<ListAdminCustomersDto> = {}) {
+  return Object.assign(
+    new ListAdminCustomersDto(),
+    {
+      source: CustomerListSource.GUEST,
+    },
+    overrides,
+  );
+}
+
 describe("AdminCustomersService", () => {
   const prisma = {
     user: {
@@ -215,6 +254,311 @@ describe("AdminCustomersService", () => {
       "al***ne@example.test",
       "al***wo@example.test",
     ]);
+  });
+
+  describe("T7 guest listing reference contract", () => {
+    beforeEach(() => {
+      prisma.order.groupBy.mockReset();
+      prisma.order.groupBy.mockResolvedValue([]);
+    });
+
+    it("returns the empty-page contract without querying disabled guests", async () => {
+      const result = await service().listCustomers(
+        guestQuery({
+          status: CustomerAccountStatus.DISABLED,
+          page: 3,
+          pageSize: 2,
+        }),
+      );
+      expect(result).toEqual({
+        items: [],
+        pagination: {
+          page: 3,
+          pageSize: 2,
+          total: 0,
+          totalPages: 1,
+        },
+      });
+      expect(prisma.order.groupBy).not.toHaveBeenCalled();
+      expect(prisma.user.findMany).not.toHaveBeenCalled();
+    });
+
+    it("returns a valid empty page when there are no guest orders", async () => {
+      const result = await service().listCustomers(guestQuery());
+      expect(result).toEqual({
+        items: [],
+        pagination: {
+          page: 1,
+          pageSize: 25,
+          total: 0,
+          totalPages: 1,
+        },
+      });
+      expect(prisma.user.findMany).not.toHaveBeenCalled();
+    });
+
+    it("merges equivalent contacts but not guests sharing only a name or phone", async () => {
+      prisma.order.groupBy.mockResolvedValue([
+        guestGroup({
+          customerEmail: " Guest@Example.Test ",
+          customerPhone: "611 752 804",
+        }),
+        guestGroup({ customerPhone: "+34 611 752 804" }),
+        guestGroup({ customerEmail: "other@example.test" }),
+        guestGroup({ customerPhone: "+34622222222" }),
+      ]);
+      const result = await service().listCustomers(guestQuery());
+      expect(result.pagination.total).toBe(3);
+      expect(new Set(result.items.map((item) => item.id)).size).toBe(3);
+      expect(result.items.map((item) => item.deliveredOrders).sort()).toEqual([
+        1, 1, 2,
+      ]);
+      expect(
+        result.items.reduce((total, item) => total + item.totalSpentCents, 0),
+      ).toBe(4004);
+      expect(JSON.stringify(result)).not.toContain("guest@example.test");
+      expect(JSON.stringify(result)).not.toContain("+34611752804");
+    });
+
+    it("keeps guest identifiers stable when names, dates and postal codes change", async () => {
+      prisma.order.groupBy.mockResolvedValue([guestGroup()]);
+      const original = await service().listCustomers(guestQuery());
+      prisma.order.groupBy.mockResolvedValue([
+        guestGroup({
+          customerName: "Nombre nuevo",
+          deliveryPostalCode: "28001",
+          _max: { createdAt: new Date("2026-10-22T10:00:00Z") },
+        }),
+      ]);
+      const changed = await service().listCustomers(guestQuery());
+      expect(changed.items[0].id).toBe(original.items[0].id);
+      expect(changed.items[0].displayId).toBe(original.items[0].displayId);
+      expect(changed.items[0].name).toBe("Nombre nuevo");
+    });
+
+    it("preserves trimmed invalid-phone identity without exposing it", async () => {
+      prisma.order.groupBy.mockResolvedValue([
+        guestGroup({ customerPhone: " invalid-a " }),
+        guestGroup({ customerPhone: "invalid-a" }),
+        guestGroup({ customerPhone: "invalid-b" }),
+      ]);
+      const result = await service().listCustomers(guestQuery());
+      expect(result.pagination.total).toBe(2);
+      expect(result.items.map((item) => item.deliveredOrders).sort()).toEqual([
+        1, 2,
+      ]);
+      expect(result.items.every((item) => item.maskedPhone === null)).toBe(
+        true,
+      );
+      expect(JSON.stringify(result)).not.toContain("invalid-a");
+    });
+
+    it("preserves cent totals, rounding, newest name and latest valid postal code", async () => {
+      const earliest = new Date("2026-09-01T10:00:00Z");
+      const newest = new Date("2026-10-25T10:00:00Z");
+      const rows = [
+        guestGroup({
+          _count: { _all: 2 },
+          _sum: { totalCents: 3001 },
+          _min: { createdAt: earliest },
+        }),
+        guestGroup({
+          status: OrderStatus.CANCELLED,
+          customerName: "Intermedio",
+          deliveryPostalCode: "28-001",
+          _count: { _all: 3 },
+          _sum: { totalCents: 99999 },
+          _max: { createdAt: new Date("2026-10-20T10:00:00Z") },
+        }),
+        guestGroup({
+          status: OrderStatus.CONFIRMED,
+          customerName: " Mas reciente ",
+          deliveryPostalCode: "!",
+          _sum: { totalCents: 99999 },
+          _max: { createdAt: newest },
+        }),
+      ];
+      prisma.order.groupBy.mockResolvedValue(rows);
+      const result = await service().listCustomers(guestQuery());
+      expect(result.items[0]).toEqual(
+        expect.objectContaining({
+          name: "Mas reciente",
+          postalCode: "28001",
+          createdAt: earliest,
+          lastPurchaseAt: newest,
+          lastLoginAt: null,
+          deliveredOrders: 2,
+          cancelledOrders: 3,
+          totalSpentCents: 3001,
+          averageTicketCents: 1501,
+        }),
+      );
+      prisma.order.groupBy.mockResolvedValue([...rows].reverse());
+      expect(await service().listCustomers(guestQuery())).toEqual(result);
+    });
+
+    it("counts cancelled-only guests without reporting spend or an average", async () => {
+      prisma.order.groupBy.mockResolvedValue([
+        guestGroup({
+          status: OrderStatus.CANCELLED,
+          _sum: { totalCents: null },
+        }),
+      ]);
+      const result = await service().listCustomers(guestQuery());
+      expect(result.items[0]).toEqual(
+        expect.objectContaining({
+          deliveredOrders: 0,
+          cancelledOrders: 1,
+          totalSpentCents: 0,
+          averageTicketCents: 0,
+          lastLoginAt: null,
+        }),
+      );
+    });
+
+    it.each([
+      CustomerSortField.CREATED_AT,
+      CustomerSortField.NAME,
+      CustomerSortField.LAST_LOGIN_AT,
+    ])(
+      "keeps tie ordering and page membership stable for %s",
+      async (sortBy) => {
+        const rows = ["c", "a", "b"].map((letter) =>
+          guestGroup({
+            customerEmail: `${letter}@example.test`,
+          }),
+        );
+        const instance = service();
+        for (const direction of [SortDirection.ASC, SortDirection.DESC]) {
+          prisma.order.groupBy.mockResolvedValue(rows);
+          const all = await instance.listCustomers(
+            guestQuery({ sortBy, sortDirection: direction }),
+          );
+          expect(all.items.map((item) => item.maskedEmail)).toEqual([
+            "a***a@example.test",
+            "b***b@example.test",
+            "c***c@example.test",
+          ]);
+          const ids: string[] = [];
+          for (const page of [1, 2, 3, 4]) {
+            prisma.order.groupBy.mockResolvedValue([...rows].reverse());
+            const result = await instance.listCustomers(
+              guestQuery({
+                sortBy,
+                sortDirection: direction,
+                page,
+                pageSize: 1,
+              }),
+            );
+            ids.push(...result.items.map((item) => item.id));
+            expect(result.pagination).toEqual({
+              page,
+              pageSize: 1,
+              total: 3,
+              totalPages: 3,
+            });
+            expect(result.items).toHaveLength(page <= 3 ? 1 : 0);
+          }
+          expect(ids).toEqual(all.items.map((item) => item.id));
+          expect(new Set(ids).size).toBe(3);
+        }
+      },
+    );
+
+    it("passes trimmed search to guest order fields before aggregation", async () => {
+      await service().listCustomers(guestQuery({ q: "  15-001  " }));
+      expect(prisma.order.groupBy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            userId: null,
+            OR: [
+              { customerName: { contains: "15-001", mode: "insensitive" } },
+              { customerEmail: { contains: "15-001", mode: "insensitive" } },
+              { customerPhone: { contains: "15-001", mode: "insensitive" } },
+              {
+                deliveryPostalCode: { contains: "15-001", mode: "insensitive" },
+              },
+            ],
+          },
+        }),
+      );
+    });
+
+    it("preserves Spanish name ordering rather than stripping every accent", async () => {
+      prisma.order.groupBy.mockResolvedValue(
+        ["Zoe", "\u00f1ora", "\u00c1vila", "ana", "nora", "\u00c1lvaro"].map(
+          (name, index) =>
+            guestGroup({
+              customerName: name,
+              customerEmail: `name-${index}@example.test`,
+            }),
+        ),
+      );
+      const expected = [
+        "\u00c1lvaro",
+        "ana",
+        "\u00c1vila",
+        "nora",
+        "\u00f1ora",
+        "Zoe",
+      ];
+      const asc = await service().listCustomers(
+        guestQuery({
+          sortBy: CustomerSortField.NAME,
+          sortDirection: SortDirection.ASC,
+        }),
+      );
+      const desc = await service().listCustomers(
+        guestQuery({
+          sortBy: CustomerSortField.NAME,
+          sortDirection: SortDirection.DESC,
+        }),
+      );
+      expect(asc.items.map((item) => item.name)).toEqual(expected);
+      expect(desc.items.map((item) => item.name)).toEqual(
+        [...expected].reverse(),
+      );
+    });
+
+    it.each([
+      [CustomerSortField.CREATED_AT, ["B", "A"]],
+      [CustomerSortField.LAST_LOGIN_AT, ["A", "B"]],
+    ])("preserves primary date semantics for %s", async (sortBy, expected) => {
+      prisma.order.groupBy.mockResolvedValue([
+        guestGroup({
+          customerName: "A",
+          customerEmail: "a@example.test",
+          _min: { createdAt: new Date("2026-10-10T10:00:00Z") },
+          _max: { createdAt: new Date("2026-10-11T10:00:00Z") },
+        }),
+        guestGroup({
+          customerName: "B",
+          customerEmail: "b@example.test",
+          _min: { createdAt: new Date("2026-10-01T10:00:00Z") },
+          _max: { createdAt: new Date("2026-10-20T10:00:00Z") },
+        }),
+      ]);
+      const result = await service().listCustomers(
+        guestQuery({
+          sortBy,
+          sortDirection: SortDirection.ASC,
+        }),
+      );
+      expect(result.items.map((item) => item.name)).toEqual(expected);
+      expect(result.items.every((item) => item.lastLoginAt === null)).toBe(
+        true,
+      );
+    });
+
+    it("discards malformed aggregate dates without producing phantom guests", async () => {
+      prisma.order.groupBy.mockResolvedValue([
+        guestGroup({ _min: { createdAt: null } }),
+        guestGroup({ _max: { createdAt: null } }),
+      ]);
+      expect(
+        (await service().listCustomers(guestQuery())).pagination.total,
+      ).toBe(0);
+    });
   });
 
   it("lists guest buyers separately without exposing raw contact data", async () => {
