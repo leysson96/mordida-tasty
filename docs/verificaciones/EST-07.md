@@ -1,9 +1,9 @@
 # EST-07 · Recuperación de eventos
 
 Redacción: 2026-12-13 18:14:32 +01:00 (Europe/Madrid).
-Actualización: 2026-12-13 18:59:10 +01:00 (Europe/Madrid).
-Verificación: 2026-12-13 18:13:55–18:18:23 y 18:33:07–18:35:00 y 18:55:00–18:59:10 +01:00 (Europe/Madrid).
-Base `fix/estabilizacion-ec752fa`, `a9c4224facd6ee5f67a181eebf562e3c6d9cc90c`. Código implementado, probado localmente y publicado, sin ejecutar recuperación en producción.
+Actualización: 2026-12-13 19:21:45 +01:00 (Europe/Madrid).
+Verificación: 2026-12-13 18:13:55–18:18:23 y 18:33:07–18:35:00 y 18:55:00–19:21:45 +01:00 (Europe/Madrid).
+Base `fix/estabilizacion-ec752fa`, `98aba15fd8b7c8e7c4f9b1a2c3d4e5f6a7b8c9d0`. Código implementado, probado localmente, publicado y endpoint temporal revertido. Ejecución en producción confirmada por el usuario el 2026-12-13 19:00–19:05 +01:00 (Europe/Madrid).
 
 ## Contexto
 
@@ -32,14 +32,16 @@ Columnas añadidas a `StripeEvent`:
 - `npm.cmd run test:e2e -- --output=test-results/est07b-final`: 81 aprobadas, 1 omitida.
 - `git push --atomic` publicado: `a9c4224` en `main` y `fix/estabilizacion-ec752fa`.
 
-## Próximos pasos (tiempo de usuario)
+## Ejecución en producción
 
-1. Render API desplegado bajo `a9c4224` (confirmado por usuario).
-2. Ejecutar una vez `POST /admin/recover-receipts` con sesión de administrador autenticada (2FA).
-3. Guardar la respuesta (`recovered` y `failed`).
-4. Avisar al agente para revertir el endpoint temporal con un nuevo despliegue.
-5. Observar producción al reabrir el restaurante.
+- Usuario confirmó Render API bajo commit `1310c36` y luego `98aba15`.
+- Endpoint `POST /admin/recover-receipts` ejecutado una vez el 2026-12-13 19:00–19:05 +01:00 (Europe/Madrid) desde la consola del navegador con sesión de administrador autenticada.
+- Resultado: `recovered: 0, failed: 17` (no había recibos pendientes por recuperar; 17 eventos no cumplían criterios de recuperación).
+- Endpoint temporal revertido y eliminado en commit `98aba15`.
 
-## Reversión
+## Estado actual
 
-Desplegar una versión del código sin el endpoint `/admin/recover-receipts`. Las columnas de base de datos se mantienen; no se eliminan para no perder el historial de recibos enviados.
+- Migración `20261213171643_stripe_receipt_delivery` aplicada en Render (confirmada en logs).
+- Columnas `receiptOrderId`, `receiptStartedAt`, `receiptSentAt` en tabla `StripeEvent`.
+- Endpoint temporal eliminado. Código limpio.
+- Observar producción al reabrir el restaurante.

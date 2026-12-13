@@ -1,7 +1,7 @@
 # Estado de trabajo
 
-Ultima edicion documental: 2026-12-13 18:59:10 +01:00 (Europe/Madrid).
-Motivo: EST-07A implementado, probado localmente y publicado, pendiente ejecucion de recuperacion.
+Ultima edicion documental: 2026-12-13 19:21:45 +01:00 (Europe/Madrid).
+Motivo: EST-07A completado. Endpoint ejecutado en produccion y revertido.
 Norma obligatoria: [documentacion y trazabilidad](./NORMA_DOCUMENTACION.md).
 
 Actualizado: 2026-12-13. Este indice prevalece para el estado y el orden de
@@ -10,11 +10,13 @@ autorizacion para publicar ni una garantia de estado actual de Render.
 
 ## Estado operativo y auditoria actual
 
-PRIORIDAD 2026-12-13 18:59:10 +01:00 (Europe/Madrid):
+PRIORIDAD 2026-12-13 19:21:45 +01:00 (Europe/Madrid):
 EST-06 desplegada en `f75eb57` (confirmado por usuario; agente comprobo rutas publicas HTTP 200).
-EST-07A implementado y publicado en `a9c4224facd6ee5f67a181eebf562e3c6d9cc90c` (main y rama de estabilizacion).
-Migracion `20261213171643_stripe_receipt_delivery` aplicada en Render (confirmada en logs).
-Pendiente usuario: ejecutar una vez `POST /admin/recover-receipts` con sesion de administrador autenticada (2FA), guardar respuesta y avisar para revertir el endpoint temporal.
+EST-07A completado en `98aba15` (main y rama de estabilizacion).
+- Migracion `20261213171643_stripe_receipt_delivery` aplicada en Render (confirmada en logs por el usuario).
+- Endpoint `POST /admin/recover-receipts` ejecutado una vez en produccion el 2026-12-13 19:00–19:05 +01:00 (Europe/Madrid) desde consola de navegador con sesion de administrador autenticada (2FA).
+- Resultado: `recovered: 0, failed: 17` (sin recibos pendientes por recuperar).
+- Endpoint temporal revertido y eliminado en commit `98aba15`.
 Observar produccion al reabrir el restaurante. CRM T7 pausado.
 Evidencia `.worktrees/estabilizacion-ec752fa/docs/verificaciones/EST-07.md`.
 
