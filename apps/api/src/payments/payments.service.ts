@@ -134,6 +134,12 @@ export class PaymentsService {
       throw new BadRequestException("Order is no longer payable.");
     }
 
+    if (order.loyaltyRedemption?.status === LoyaltyRedemptionStatus.RELEASED) {
+      throw new BadRequestException(
+        "El premio de este pedido ya no está reservado. Revisa tu carrito antes de volver a pagar.",
+      );
+    }
+
     if (payableItems.length === 0) {
       throw new BadRequestException("El pedido no tiene productos activos.");
     }
@@ -153,7 +159,6 @@ export class PaymentsService {
         undefined,
         "Pedido cubierto por premio de fidelidad",
       );
-      await this.markLoyaltyRedemptionApplied(order.id);
       await this.sendOrderReceiptSafely(order.id);
 
       return {
@@ -1048,7 +1053,6 @@ export class PaymentsService {
     ]);
 
     if (doNotFulfillAfterPaymentStatuses.includes(order.status)) {
-      await this.releaseLoyaltyRedemption(order.id);
       await this.prisma.orderStatusHistory.create({
         data: {
           orderId: order.id,
@@ -1069,27 +1073,36 @@ export class PaymentsService {
       );
       await this.sendOrderReceiptSafely(order.id);
     }
-
-    await this.markLoyaltyRedemptionApplied(order.id);
   }
 
   private async handleCheckoutExpired(session: Stripe.Checkout.Session) {
     const order = await this.findOrderFromSession(session);
+    if (
+      order.stripeSessionId !== session.id ||
+      order.paidAt ||
+      paidOrBeyondStatuses.includes(order.status) ||
+      doNotFulfillAfterPaymentStatuses.includes(order.status)
+    ) {
+      return;
+    }
 
-    await this.prisma.payment.updateMany({
-      where: { stripeSessionId: session.id },
+    const expired = await this.prisma.payment.updateMany({
+      where: {
+        orderId: order.id,
+        stripeSessionId: session.id,
+        // A retry can resume after the payment was expired but before the order was closed.
+        status: { in: [PaymentStatus.PENDING, PaymentStatus.FAILED, PaymentStatus.EXPIRED] },
+      },
       data: { status: PaymentStatus.EXPIRED },
     });
+    if (!expired.count) return;
 
-    if (!paidOrBeyondStatuses.includes(order.status)) {
-      await this.ordersService.transitionOrder(
-        order.id,
-        OrderStatus.EXPIRED,
-        undefined,
-        `Stripe checkout expired: ${session.id}`,
-      );
-      await this.releaseLoyaltyRedemption(order.id);
-    }
+    await this.ordersService.transitionOrder(
+      order.id,
+      OrderStatus.EXPIRED,
+      undefined,
+      `Stripe checkout expired: ${session.id}`,
+    );
   }
 
   private async handlePaymentFailed(paymentIntent: Stripe.PaymentIntent) {
@@ -1142,6 +1155,7 @@ export class PaymentsService {
           stripePaymentIntentId: paymentIntent.id,
         },
       });
+      // The failed attempt is retryable; keep the reward reserved until checkout closes.
       await tx.orderStatusHistory.create({
         data: {
           orderId: order.id,
@@ -1150,7 +1164,6 @@ export class PaymentsService {
           note: `Stripe payment failed: ${paymentIntent.id}`,
         },
       });
-      await this.releaseLoyaltyRedemption(order.id, tx);
     });
   }
 
@@ -1277,35 +1290,6 @@ export class PaymentsService {
     );
 
     return [{ coupon: coupon.id }];
-  }
-
-  private async markLoyaltyRedemptionApplied(orderId: string) {
-    await this.prisma.loyaltyRedemption.updateMany({
-      where: {
-        orderId,
-        status: LoyaltyRedemptionStatus.RESERVED,
-      },
-      data: {
-        status: LoyaltyRedemptionStatus.APPLIED,
-        appliedAt: new Date(),
-      },
-    });
-  }
-
-  private async releaseLoyaltyRedemption(
-    orderId: string,
-    tx: Prisma.TransactionClient = this.prisma,
-  ) {
-    await tx.loyaltyRedemption.updateMany({
-      where: {
-        orderId,
-        status: { in: consumedLoyaltyStatuses },
-      },
-      data: {
-        status: LoyaltyRedemptionStatus.RELEASED,
-        releasedAt: new Date(),
-      },
-    });
   }
 
   private frontendUrl(path: string) {

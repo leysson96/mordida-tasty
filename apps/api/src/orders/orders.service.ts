@@ -173,7 +173,6 @@ const consumedLoyaltyStatuses: LoyaltyRedemptionStatus[] = [
 ];
 const loyaltyReleaseStatuses: OrderStatus[] = [
   OrderStatus.CANCELLED,
-  OrderStatus.PAYMENT_FAILED,
   OrderStatus.EXPIRED,
 ];
 const cancelledReportStatuses: OrderStatus[] = [
@@ -863,13 +862,18 @@ export class OrdersService {
         });
       }
 
+      const needsRewardReview =
+        toStatus === OrderStatus.PAID &&
+        order.loyaltyRedemption?.status === LoyaltyRedemptionStatus.RELEASED;
       await tx.orderStatusHistory.create({
         data: {
           orderId: order.id,
           fromStatus: order.status,
           toStatus,
           changedById: actorId,
-          note,
+          note: needsRewardReview
+            ? [note, "Revisar premio liberado antes del cobro."].filter(Boolean).join(" ")
+            : note,
         },
       });
 

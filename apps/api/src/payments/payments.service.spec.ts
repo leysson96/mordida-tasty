@@ -407,12 +407,19 @@ describe("PaymentsService", () => {
     prisma.order.findUnique.mockResolvedValue({
       id: "order-1",
       status: OrderStatus.PENDING_PAYMENT,
+      stripeSessionId: "cs_expired",
     });
 
     await service().handleWebhook(signedStripeRequest() as never);
 
     expect(prisma.payment.updateMany).toHaveBeenCalledWith({
-      where: { stripeSessionId: "cs_expired" },
+      where: {
+        orderId: "order-1",
+        stripeSessionId: "cs_expired",
+        status: {
+          in: [PaymentStatus.PENDING, PaymentStatus.FAILED, PaymentStatus.EXPIRED],
+        },
+      },
       data: { status: PaymentStatus.EXPIRED },
     });
     expect(ordersService.transitionOrder).toHaveBeenCalledWith(
@@ -468,6 +475,45 @@ describe("PaymentsService", () => {
     expect(prisma.order.updateMany).not.toHaveBeenCalled();
     expect(prisma.order.update).toHaveBeenCalledTimes(1);
     expect(ordersService.transitionOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores expiration of an older checkout while a reward is reserved", async () => {
+    stripe.webhooks.constructEvent.mockReturnValue({
+      id: "evt_old_expiry",
+      type: "checkout.session.expired",
+      data: { object: { id: "cs_old", client_reference_id: "order-1" } },
+    });
+    prisma.order.findUnique.mockResolvedValueOnce({
+      id: "order-1",
+      status: OrderStatus.PAYMENT_FAILED,
+      stripeSessionId: "cs_current",
+    });
+
+    await service().handleWebhook(signedStripeRequest() as never);
+
+    expect(ordersService.transitionOrder).not.toHaveBeenCalled();
+    expect(prisma.loyaltyRedemption.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("blocks a new checkout with a previously released reward", async () => {
+    ordersService.getForCheckout.mockResolvedValueOnce({
+      id: "order-1",
+      trackingToken: "track_123",
+      status: OrderStatus.PAYMENT_FAILED,
+      loyaltyRedemption: { status: LoyaltyRedemptionStatus.RELEASED },
+      items: [{ removedAt: null }],
+      discountCents: 500,
+      totalCents: 0,
+    });
+
+    await expect(
+      service().createCheckoutSession({
+        orderId: "order-1",
+        trackingToken: "track_123",
+      }),
+    ).rejects.toThrow("premio");
+    expect(ordersService.transitionOrder).not.toHaveBeenCalled();
+    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -570,6 +616,7 @@ describe("PaymentsService", () => {
         note: "Stripe payment failed: pi_failed",
       },
     });
+    expect(prisma.loyaltyRedemption.updateMany).not.toHaveBeenCalled();
   });
 
   it("finds a failed Stripe payment by metadata when the intent id was not stored", async () => {
@@ -1121,14 +1168,8 @@ describe("PaymentsService", () => {
       undefined,
       "Pedido cubierto por premio de fidelidad",
     );
-    expect(prisma.loyaltyRedemption.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          orderId: "order-1",
-          status: "RESERVED",
-        },
-      }),
-    );
+    // The PAID transition applies the reward in the order transaction.
+    expect(prisma.loyaltyRedemption.updateMany).not.toHaveBeenCalled();
     expect(mailService.sendOrderReceiptEmail).toHaveBeenCalledWith(
       expect.objectContaining({
         orderNumber: "MT-0001",

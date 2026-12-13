@@ -1420,53 +1420,72 @@ describe("OrdersService", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it("releases reserved loyalty rewards when an unpaid order fails", async () => {
-    const tx = {
-      order: {
-        findUnique: jest.fn().mockResolvedValue({
-          id: "order-1",
-          status: OrderStatus.PENDING_PAYMENT,
-          paidAt: null,
-        }),
-        update: jest.fn().mockResolvedValue({
-          id: "order-1",
-          status: OrderStatus.PAYMENT_FAILED,
-          statusHistory: [],
-          items: [],
-        }),
-      },
-      loyaltyRedemption: {
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      },
-      orderStatusHistory: {
-        create: jest.fn().mockResolvedValue({}),
-      },
-    };
-    prisma.$transaction.mockImplementation((callback) => callback(tx));
-
-    await service().transitionOrder(
-      "order-1",
-      OrderStatus.PAYMENT_FAILED,
-      "admin-1",
-      "Pago fallido",
-    );
-
-    expect(tx.loyaltyRedemption.updateMany).toHaveBeenCalledWith({
-      where: {
-        orderId: "order-1",
-        status: {
-          in: [
-            LoyaltyRedemptionStatus.RESERVED,
-            LoyaltyRedemptionStatus.APPLIED,
-          ],
+  it.each([OrderStatus.EXPIRED, OrderStatus.CANCELLED])(
+    "releases the reserved reward when a failed checkout becomes %s",
+    async (toStatus) => {
+      const tx = {
+        order: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "order-1",
+            status: OrderStatus.PAYMENT_FAILED,
+            paidAt: null,
+          }),
+          update: jest.fn().mockResolvedValue({ status: toStatus }),
         },
-      },
-      data: {
-        status: LoyaltyRedemptionStatus.RELEASED,
-        releasedAt: expect.any(Date),
-      },
-    });
-  });
+        loyaltyRedemption: { updateMany: jest.fn() },
+        orderStatusHistory: { create: jest.fn() },
+      };
+      prisma.$transaction.mockImplementation((callback) => callback(tx));
+
+      await service().transitionOrder("order-1", toStatus);
+
+      expect(tx.loyaltyRedemption.updateMany).toHaveBeenCalledWith({
+        where: {
+          orderId: "order-1",
+          status: {
+            in: [LoyaltyRedemptionStatus.RESERVED, LoyaltyRedemptionStatus.APPLIED],
+          },
+        },
+        data: {
+          status: LoyaltyRedemptionStatus.RELEASED,
+          releasedAt: expect.any(Date),
+        },
+      });
+    },
+  );
+
+  it.each([LoyaltyRedemptionStatus.RESERVED, LoyaltyRedemptionStatus.RELEASED])(
+    "records a successful retry for a %s reward without charging another reward",
+    async (status) => {
+      const tx = {
+        order: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "order-1",
+            status: OrderStatus.PAYMENT_FAILED,
+            loyaltyRedemption: { status },
+          }),
+          update: jest.fn().mockResolvedValue({ status: OrderStatus.PAID }),
+        },
+        loyaltyRedemption: { updateMany: jest.fn() },
+        orderStatusHistory: { create: jest.fn() },
+      };
+      prisma.$transaction.mockImplementation((callback) => callback(tx));
+
+      await service().transitionOrder("order-1", OrderStatus.PAID, undefined, "Stripe");
+
+      expect(tx.loyaltyRedemption.updateMany).toHaveBeenCalledWith({
+        where: { orderId: "order-1", status: LoyaltyRedemptionStatus.RESERVED },
+        data: { status: LoyaltyRedemptionStatus.APPLIED, appliedAt: expect.any(Date) },
+      });
+      expect(tx.orderStatusHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          note: status === LoyaltyRedemptionStatus.RELEASED
+            ? expect.stringContaining("Revisar premio")
+            : "Stripe",
+        }),
+      });
+    },
+  );
 
   it("records cash trust progress when a customer order is delivered", async () => {
     const trust = {
@@ -1610,6 +1629,9 @@ describe("OrdersService", () => {
     );
 
     expect(tx.customerCashTrust.findUnique).not.toHaveBeenCalled();
+    if (toStatus === OrderStatus.PAYMENT_FAILED) {
+      expect(tx.loyaltyRedemption.updateMany).not.toHaveBeenCalled();
+    }
     expect(tx.customerCashTrust.create).not.toHaveBeenCalled();
     expect(tx.customerCashTrust.update).not.toHaveBeenCalled();
     expect(tx.cashTrustEvent.create).not.toHaveBeenCalled();
