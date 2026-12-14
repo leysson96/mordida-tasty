@@ -581,6 +581,7 @@ model StripeEvent {
   processedAt      DateTime?
   createdAt        DateTime  @default(now())
   receiptOrderId   String?   @unique
+  receiptQueuedAt  DateTime?
   receiptStartedAt DateTime?
   receiptSentAt    DateTime?
 }

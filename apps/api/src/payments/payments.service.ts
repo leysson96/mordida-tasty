@@ -967,61 +967,56 @@ export class PaymentsService {
       webhookSecret,
     );
 
-    const storedEvent = await this.prisma.stripeEvent.findUnique({
-      where: { id: event.id },
-    });
-    if (storedEvent) {
-      return { received: true, duplicate: true };
-    }
-
-    const recorded = await this.recordStripeEvent(event);
-    if (!recorded) {
-      return { received: true, duplicate: true };
-    }
-
-    try {
-      await this.processEvent(event);
-      await this.prisma.stripeEvent.update({
-        where: { id: event.id },
+    const result = await this.prisma.$transaction(async (tx) => {
+      await tx.stripeEvent.createMany({
+        data: [{ id: event.id, type: event.type }],
+        skipDuplicates: true,
+      });
+      // The write locks the event until all database effects commit or roll back.
+      const claimed = await tx.stripeEvent.updateMany({
+        where: { id: event.id, processedAt: null },
         data: { processedAt: new Date() },
       });
-    } catch (error) {
-      await this.prisma.stripeEvent
-        .delete({ where: { id: event.id } })
-        .catch((cleanupError: unknown) => {
-          this.logger.error(
-            `Failed to release Stripe event ${event.id} after webhook error.`,
-            cleanupError instanceof Error
-              ? cleanupError.stack
-              : String(cleanupError),
-          );
-        });
-      throw error;
-    }
 
-    return { received: true };
+      if (claimed.count) {
+        return { duplicate: false, orderId: await this.processEvent(event, tx) };
+      }
+      const stored = await tx.stripeEvent.findUniqueOrThrow({
+        where: { id: event.id },
+      });
+      return {
+        duplicate: true,
+        orderId: stored.receiptQueuedAt && !stored.receiptStartedAt
+          ? stored.receiptOrderId
+          : null,
+      };
+    });
+
+    if (result.orderId) await this.deliverStripeReceipt(event.id, result.orderId);
+    return result.duplicate ? { received: true, duplicate: true } : { received: true };
   }
 
-  private async processEvent(event: Stripe.Event) {
+  private async processEvent(event: Stripe.Event, tx: Prisma.TransactionClient) {
     switch (event.type) {
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded":
       case "checkout.session.async_payment_failed":
-        await this.handleCheckoutResult(
+        return this.handleCheckoutResult(
           event.data.object,
           event.id,
           event.type,
+          tx,
         );
-        return;
       case "checkout.session.expired":
         await this.handleCheckoutExpired(
           event.data.object as Stripe.Checkout.Session,
+          tx,
         );
         return;
       case "payment_intent.payment_failed":
-        await this.handlePaymentFailed(
-          event.data.object as Stripe.PaymentIntent,
-        );
+        const intent = event.data.object as Stripe.PaymentIntent;
+        const order = await this.findOrderFromPaymentIntent(intent, tx);
+        if (order) await this.recordPaymentFailure(order, intent.id, tx);
         return;
       default:
         return;
@@ -1035,8 +1030,9 @@ export class PaymentsService {
       | "checkout.session.completed"
       | "checkout.session.async_payment_succeeded"
       | "checkout.session.async_payment_failed",
+    tx: Prisma.TransactionClient,
   ) {
-    const order = await this.findOrderFromSession(session);
+    const order = await this.findOrderFromSession(session, tx);
     const paymentIntentId = this.stringId(session.payment_intent);
     const failed = type === "checkout.session.async_payment_failed";
     const waiting =
@@ -1052,7 +1048,7 @@ export class PaymentsService {
       (!waiting && !paymentIntentId) ||
       (!waiting && session.payment_status !== (failed ? "unpaid" : "paid"))
     ) {
-      await this.prisma.orderStatusHistory.create({
+      await tx.orderStatusHistory.create({
         data: {
           orderId: order.id,
           fromStatus: order.status,
@@ -1067,82 +1063,82 @@ export class PaymentsService {
       return;
     }
     if (failed) {
-      await this.recordPaymentFailure(order, paymentIntentId);
+      await this.recordPaymentFailure(order, paymentIntentId, tx);
       return;
     }
 
-    const sendReceipt = await this.prisma.$transaction(async (tx) => {
-      // Only one confirmation may advance the same pending order.
-      const claimed = await tx.order.updateMany({
-        where: {
-          id: order.id,
-          status: order.status,
-          paidAt: null,
-          stripeSessionId: session.id,
-          stripePaymentIntentId: order.stripePaymentIntentId,
-          totalCents: order.totalCents,
-          currency: order.currency,
-        },
-        data: { stripePaymentIntentId: paymentIntentId },
-      });
-      if (!claimed.count) {
-        const current = await tx.order.findUniqueOrThrow({
-          where: { id: order.id },
-        });
-        if (current.paidAt || paidOrBeyondStatuses.includes(current.status)) {
-          return false;
-        }
-        // A concurrent failure or cancellation needs fresh validation on retry.
-        throw new InternalServerErrorException("Order changed during settlement.");
-      }
-
-      await tx.payment.upsert({
-        where: { stripeSessionId: session.id },
-        update: {
-          status: PaymentStatus.SUCCEEDED,
-          stripePaymentIntentId: paymentIntentId,
-        },
-        create: {
-          orderId: order.id,
-          status: PaymentStatus.SUCCEEDED,
-          amountCents: order.totalCents,
-          currency: order.currency,
-          stripeSessionId: session.id,
-          stripePaymentIntentId: paymentIntentId,
-        },
-      });
-
-      if (doNotFulfillAfterPaymentStatuses.includes(order.status)) {
-        await tx.orderStatusHistory.create({
-          data: {
-            orderId: order.id,
-            fromStatus: order.status,
-            toStatus: order.status,
-            note: `Pago recibido despues de ${order.status}. Revisar reembolso manual en Stripe: ${session.id}`,
-          },
-        });
-        return false;
-      }
-
-      await tx.stripeEvent.update({
-        where: { id: eventId },
-        data: { receiptOrderId: order.id },
-      });
-
-      await this.ordersService.transitionOrder(
-        order.id,
-        OrderStatus.PAID,
-        undefined,
-        `Stripe checkout completed: ${session.id}`,
-        tx,
-      );
-      return true;
+    // Only one confirmation may advance the same pending order.
+    const claimed = await tx.order.updateMany({
+      where: {
+        id: order.id,
+        status: order.status,
+        paidAt: null,
+        stripeSessionId: session.id,
+        stripePaymentIntentId: order.stripePaymentIntentId,
+        totalCents: order.totalCents,
+        currency: order.currency,
+      },
+      data: { stripePaymentIntentId: paymentIntentId },
     });
-    if (sendReceipt) await this.sendOrderReceipt(order.id, eventId);
+    if (!claimed.count) {
+      const current = await tx.order.findUniqueOrThrow({
+        where: { id: order.id },
+      });
+      if (current.paidAt || paidOrBeyondStatuses.includes(current.status)) {
+        return;
+      }
+      // A concurrent failure or cancellation needs fresh validation on retry.
+      throw new InternalServerErrorException("Order changed during settlement.");
+    }
+
+    await tx.payment.upsert({
+      where: { stripeSessionId: session.id },
+      update: {
+        status: PaymentStatus.SUCCEEDED,
+        stripePaymentIntentId: paymentIntentId,
+      },
+      create: {
+        orderId: order.id,
+        status: PaymentStatus.SUCCEEDED,
+        amountCents: order.totalCents,
+        currency: order.currency,
+        stripeSessionId: session.id,
+        stripePaymentIntentId: paymentIntentId,
+      },
+    });
+
+    if (doNotFulfillAfterPaymentStatuses.includes(order.status)) {
+      await tx.orderStatusHistory.create({
+        data: {
+          orderId: order.id,
+          fromStatus: order.status,
+          toStatus: order.status,
+          note: `Pago recibido despues de ${order.status}. Revisar reembolso manual en Stripe: ${session.id}`,
+        },
+      });
+      return;
+    }
+
+    await tx.stripeEvent.update({
+      where: { id: eventId },
+      data: { receiptOrderId: order.id, receiptQueuedAt: new Date() },
+    });
+
+    await this.ordersService.transitionOrder(
+      order.id,
+      OrderStatus.PAID,
+      undefined,
+      `Stripe checkout completed: ${session.id}`,
+      tx,
+    );
+    return order.id;
   }
 
-  private async handleCheckoutExpired(session: Stripe.Checkout.Session) {
-    const order = await this.findOrderFromSession(session);
+  private async handleCheckoutExpired(
+    session: Stripe.Checkout.Session,
+    tx: Prisma.TransactionClient,
+  ) {
+    const order = await this.findOrderFromSession(session, tx);
     if (
       order.stripeSessionId !== session.id ||
       order.paidAt ||
@@ -1152,7 +1148,19 @@ export class PaymentsService {
       return;
     }
 
-    const expired = await this.prisma.payment.updateMany({
+    // Keep the lock order consistent with settlement and payment failure.
+    const active = await tx.order.updateMany({
+      where: {
+        id: order.id,
+        paidAt: null,
+        status: order.status,
+        stripeSessionId: session.id,
+      },
+      data: { stripeSessionId: session.id },
+    });
+    if (!active.count) return;
+
+    const expired = await tx.payment.updateMany({
       where: {
         orderId: order.id,
         stripeSessionId: session.id,
@@ -1168,15 +1176,15 @@ export class PaymentsService {
       OrderStatus.EXPIRED,
       undefined,
       `Stripe checkout expired: ${session.id}`,
+      tx,
     );
   }
 
-  private async handlePaymentFailed(paymentIntent: Stripe.PaymentIntent) {
-    const order = await this.findOrderFromPaymentIntent(paymentIntent);
-    if (order) await this.recordPaymentFailure(order, paymentIntent.id);
-  }
-
-  private async recordPaymentFailure(order: Order, paymentIntentId: string) {
+  private async recordPaymentFailure(
+    order: Order,
+    paymentIntentId: string,
+    tx: Prisma.TransactionClient,
+  ) {
     if (
       !order.stripeSessionId ||
       order.status !== OrderStatus.PENDING_PAYMENT ||
@@ -1199,49 +1207,50 @@ export class PaymentsService {
       ],
     };
 
-    await this.prisma.$transaction(async (tx) => {
-      // Recheck the active attempt under the order write lock, before any effects.
-      const changed = await tx.order.updateMany({
-        where: {
-          id: order.id,
-          status: OrderStatus.PENDING_PAYMENT,
-          paidAt: null,
-          stripeSessionId,
-          stripePaymentIntentId: order.stripePaymentIntentId,
-          payments: { some: pendingPayment },
-        },
-        data: {
-          status: OrderStatus.PAYMENT_FAILED,
-          stripePaymentIntentId: paymentIntentId,
-        },
-      });
-      if (!changed.count) return;
+    // Recheck the active attempt under the order write lock, before any effects.
+    const changed = await tx.order.updateMany({
+      where: {
+        id: order.id,
+        status: OrderStatus.PENDING_PAYMENT,
+        paidAt: null,
+        stripeSessionId,
+        stripePaymentIntentId: order.stripePaymentIntentId,
+        payments: { some: pendingPayment },
+      },
+      data: {
+        status: OrderStatus.PAYMENT_FAILED,
+        stripePaymentIntentId: paymentIntentId,
+      },
+    });
+    if (!changed.count) return;
 
-      await tx.payment.update({
-        where: pendingPayment,
-        data: {
-          status: PaymentStatus.FAILED,
-          stripePaymentIntentId: paymentIntentId,
-        },
-      });
-      // The failed attempt is retryable; keep the reward reserved until checkout closes.
-      await tx.orderStatusHistory.create({
-        data: {
-          orderId: order.id,
-          fromStatus: OrderStatus.PENDING_PAYMENT,
-          toStatus: OrderStatus.PAYMENT_FAILED,
-          note: `Stripe payment failed: ${paymentIntentId}`,
-        },
-      });
+    await tx.payment.update({
+      where: pendingPayment,
+      data: {
+        status: PaymentStatus.FAILED,
+        stripePaymentIntentId: paymentIntentId,
+      },
+    });
+    // The failed attempt is retryable; keep the reward reserved until checkout closes.
+    await tx.orderStatusHistory.create({
+      data: {
+        orderId: order.id,
+        fromStatus: OrderStatus.PENDING_PAYMENT,
+        toStatus: OrderStatus.PAYMENT_FAILED,
+        note: `Stripe payment failed: ${paymentIntentId}`,
+      },
     });
   }
 
-  private async findOrderFromSession(session: Stripe.Checkout.Session) {
+  private async findOrderFromSession(
+    session: Stripe.Checkout.Session,
+    tx: Prisma.TransactionClient,
+  ) {
     const orderId =
       session.metadata?.orderId ?? session.client_reference_id ?? undefined;
     const order = orderId
-      ? await this.prisma.order.findUnique({ where: { id: orderId } })
-      : await this.prisma.order.findUnique({
+      ? await tx.order.findUnique({ where: { id: orderId } })
+      : await tx.order.findUnique({
           where: { stripeSessionId: session.id },
         });
 
@@ -1254,25 +1263,11 @@ export class PaymentsService {
     return order;
   }
 
-  private async recordStripeEvent(event: Stripe.Event) {
-    try {
-      await this.prisma.stripeEvent.create({
-        data: {
-          id: event.id,
-          type: event.type,
-        },
-      });
-      return true;
-    } catch (error) {
-      if (this.isUniqueConstraintError(error)) {
-        return false;
-      }
-      throw error;
-    }
-  }
-
-  private async findOrderFromPaymentIntent(paymentIntent: Stripe.PaymentIntent) {
-    const order = await this.prisma.order.findFirst({
+  private async findOrderFromPaymentIntent(
+    paymentIntent: Stripe.PaymentIntent,
+    tx: Prisma.TransactionClient,
+  ) {
+    const order = await tx.order.findFirst({
       where: { stripePaymentIntentId: paymentIntent.id },
     });
 
@@ -1285,7 +1280,7 @@ export class PaymentsService {
       return null;
     }
 
-    return this.prisma.order.findFirst({
+    return tx.order.findFirst({
       where: {
         id: orderId,
         orderNumber,
@@ -1422,13 +1417,6 @@ export class PaymentsService {
     );
   }
 
-  private isUniqueConstraintError(error: unknown) {
-    return (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    );
-  }
-
   private async getOrderSummary(orderId: string) {
     return this.prisma.order.findUniqueOrThrow({
       where: { id: orderId },
@@ -1436,61 +1424,43 @@ export class PaymentsService {
     });
   }
 
-  private async sendOrderReceipt(
-    orderId: string,
-    stripeEventId?: string,
-  ): Promise<boolean> {
+  private async sendOrderReceipt(orderId: string) {
     try {
       const order = await this.getOrderSummary(orderId);
       await this.mailService.sendOrderReceiptEmail(order);
-      if (stripeEventId) {
-        await this.prisma.stripeEvent.update({
-          where: { id: stripeEventId },
-          data: { receiptSentAt: new Date() },
-        });
-      }
-      return true;
     } catch (error) {
       this.logger.error(
         `Order receipt email failed for ${orderId}`,
         error instanceof Error ? error.stack : undefined,
       );
-      return false;
     }
   }
 
-  async recoverUnsentReceipts(): Promise<{ recovered: number; failed: number }> {
-    const pending = await this.prisma.stripeEvent.findMany({
+  private async deliverStripeReceipt(eventId: string, orderId: string) {
+    // Load the message before claiming delivery so a read failure is retryable.
+    const order = await this.getOrderSummary(orderId);
+    const claimed = await this.prisma.stripeEvent.updateMany({
       where: {
+        id: eventId,
+        receiptOrderId: orderId,
         processedAt: { not: null },
+        receiptQueuedAt: { not: null },
+        receiptStartedAt: null,
         receiptSentAt: null,
-        type: {
-          in: [
-            "checkout.session.completed",
-            "checkout.session.async_payment_succeeded",
-          ],
-        },
       },
-      orderBy: { createdAt: "asc" },
+      data: { receiptStartedAt: new Date() },
     });
-
-    let recovered = 0;
-    let failed = 0;
-
-    for (const event of pending) {
-      // Defensa adicional por si el almacén no filtra (mocks, réplicas, etc.).
-      if (event.receiptSentAt) continue;
-      if (!event.processedAt) continue;
-      if (!event.receiptOrderId) {
-        failed++;
-        continue;
-      }
-      const sent = await this.sendOrderReceipt(event.receiptOrderId, event.id);
-      if (sent) recovered++;
-      else failed++;
+    if (!claimed.count) return;
+    try {
+      await this.mailService.sendOrderReceiptEmail(order);
+      await this.prisma.stripeEvent.update({
+        where: { id: eventId },
+        data: { receiptSentAt: new Date() },
+      });
+    } catch {
+      // The provider may already have accepted the email. Leave it for reconciliation.
+      this.logger.error(`Stripe receipt delivery needs review: ${eventId}`);
     }
-
-    return { recovered, failed };
   }
 
   private includedTaxCents(totalCents: number, taxRate: number) {

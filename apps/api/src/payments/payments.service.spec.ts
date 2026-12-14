@@ -8,19 +8,16 @@ import {
   OrderStatus,
   PaymentProvider,
   PaymentStatus,
-  Prisma,
 } from "@prisma/client";
 import { PaymentsService } from "./payments.service";
 
 describe("PaymentsService", () => {
   const prisma = {
     stripeEvent: {
-      findUnique: jest.fn(),
-      findFirst: jest.fn(),
-      findMany: jest.fn(),
-      create: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+      createMany: jest.fn(),
+      updateMany: jest.fn(),
       update: jest.fn(),
-      delete: jest.fn(),
     },
     order: {
       findUnique: jest.fn(),
@@ -116,12 +113,10 @@ describe("PaymentsService", () => {
         return input(prisma);
       },
     );
-    prisma.stripeEvent.findUnique.mockResolvedValue(null);
-    prisma.stripeEvent.findFirst.mockResolvedValue(null);
-    prisma.stripeEvent.findMany.mockResolvedValue([]);
-    prisma.stripeEvent.create.mockResolvedValue({});
+    prisma.stripeEvent.findUniqueOrThrow.mockResolvedValue({});
+    prisma.stripeEvent.createMany.mockResolvedValue({ count: 1 });
+    prisma.stripeEvent.updateMany.mockResolvedValue({ count: 1 });
     prisma.stripeEvent.update.mockResolvedValue({});
-    prisma.stripeEvent.delete.mockResolvedValue({});
     prisma.order.update.mockResolvedValue({});
     prisma.order.updateMany.mockResolvedValue({ count: 1 });
     prisma.payment.upsert.mockResolvedValue({});
@@ -188,7 +183,8 @@ describe("PaymentsService", () => {
   }
 
   it("ignores duplicate Stripe webhook events that were already processed", async () => {
-    prisma.stripeEvent.findUnique.mockResolvedValue({
+    prisma.stripeEvent.updateMany.mockResolvedValueOnce({ count: 0 });
+    prisma.stripeEvent.findUniqueOrThrow.mockResolvedValue({
       id: "evt_duplicate",
       processedAt: new Date(),
     });
@@ -209,54 +205,21 @@ describe("PaymentsService", () => {
     expect(prisma.stripeEvent.update).not.toHaveBeenCalled();
   });
 
-  it("ignores duplicate Stripe webhook events that are already being processed", async () => {
-    prisma.stripeEvent.findUnique.mockResolvedValue({
-      id: "evt_in_progress",
-      processedAt: null,
-    });
+  it("claims an existing unprocessed Stripe event", async () => {
+    prisma.stripeEvent.createMany.mockResolvedValueOnce({ count: 0 });
     stripe.webhooks.constructEvent.mockReturnValue({
-      id: "evt_in_progress",
-      type: "checkout.session.completed",
-      data: { object: { id: "cs_in_progress" } },
+      id: "evt_abandoned",
+      type: "payment_intent.payment_failed",
+      data: { object: { id: "pi_abandoned" } },
     });
 
     await expect(
       service().handleWebhook(signedStripeRequest() as never),
-    ).resolves.toEqual({
-      received: true,
-      duplicate: true,
+    ).resolves.toEqual({ received: true });
+    expect(prisma.stripeEvent.updateMany).toHaveBeenCalledWith({
+      where: { id: "evt_abandoned", processedAt: null },
+      data: { processedAt: expect.any(Date) },
     });
-
-    expect(ordersService.transitionOrder).not.toHaveBeenCalled();
-    expect(prisma.stripeEvent.create).not.toHaveBeenCalled();
-    expect(prisma.stripeEvent.update).not.toHaveBeenCalled();
-  });
-
-  it("treats a concurrent duplicate Stripe webhook insert as already received", async () => {
-    prisma.stripeEvent.create.mockRejectedValueOnce(
-      new Prisma.PrismaClientKnownRequestError(
-        "Unique constraint failed on StripeEvent.id",
-        {
-          code: "P2002",
-          clientVersion: "test",
-        },
-      ),
-    );
-    stripe.webhooks.constructEvent.mockReturnValue({
-      id: "evt_duplicate_race",
-      type: "checkout.session.completed",
-      data: { object: { id: "cs_duplicate_race" } },
-    });
-
-    await expect(
-      service().handleWebhook(signedStripeRequest() as never),
-    ).resolves.toEqual({
-      received: true,
-      duplicate: true,
-    });
-
-    expect(ordersService.transitionOrder).not.toHaveBeenCalled();
-    expect(prisma.stripeEvent.update).not.toHaveBeenCalled();
   });
 
   it("releases recorded Stripe webhook events when processing fails", async () => {
@@ -277,14 +240,12 @@ describe("PaymentsService", () => {
       service().handleWebhook(signedStripeRequest() as never),
     ).rejects.toThrow("Order not found");
 
-    expect(prisma.stripeEvent.create).toHaveBeenCalledWith({
-      data: {
+    expect(prisma.stripeEvent.createMany).toHaveBeenCalledWith({
+      data: [{
         id: "evt_retryable",
         type: "checkout.session.completed",
-      },
-    });
-    expect(prisma.stripeEvent.delete).toHaveBeenCalledWith({
-      where: { id: "evt_retryable" },
+      }],
+      skipDuplicates: true,
     });
     expect(prisma.stripeEvent.update).not.toHaveBeenCalled();
   });
@@ -567,6 +528,7 @@ describe("PaymentsService", () => {
       OrderStatus.EXPIRED,
       undefined,
       "Stripe checkout expired: cs_expired",
+      prisma,
     );
   });
 
@@ -612,7 +574,7 @@ describe("PaymentsService", () => {
     await payments.handleWebhook(signedStripeRequest() as never);
     await payments.handleWebhook(signedStripeRequest() as never);
 
-    expect(prisma.stripeEvent.update).toHaveBeenCalledTimes(4);
+    expect(prisma.stripeEvent.update).toHaveBeenCalledTimes(2);
     expect(prisma.payment.updateMany).not.toHaveBeenCalled();
     expect(prisma.payment.update).not.toHaveBeenCalled();
     expect(prisma.order.updateMany).toHaveBeenCalledTimes(1);
@@ -677,8 +639,7 @@ describe("PaymentsService", () => {
 
     await service().handleWebhook(signedStripeRequest() as never);
 
-    expect(prisma.$transaction).not.toHaveBeenCalled();
-    expect(prisma.stripeEvent.update).toHaveBeenCalledTimes(1);
+    expect(prisma.stripeEvent.updateMany).toHaveBeenCalledTimes(1);
   });
 
   it("does not record a failure if the payment settled after the lookup", async () => {
@@ -2252,7 +2213,7 @@ describe("PaymentsService", () => {
     expect(stripe.refunds.create).not.toHaveBeenCalled();
   });
 
-  describe("recoverUnsentReceipts", () => {
+  describe("Stripe receipt replay", () => {
     const orderSummary = {
       id: "order-1",
       orderNumber: "MT-0001",
@@ -2268,60 +2229,59 @@ describe("PaymentsService", () => {
       items: [],
     };
 
-    it("recovers receipts for processed events that were never sent", async () => {
-      prisma.stripeEvent.findMany.mockResolvedValue([
-        { id: "evt_1", receiptOrderId: "order-1", processedAt: new Date(), receiptSentAt: null, type: "checkout.session.completed" },
-        { id: "evt_2", receiptOrderId: "order-2", processedAt: new Date(), receiptSentAt: null, type: "checkout.session.async_payment_succeeded" },
-      ]);
-      prisma.stripeEvent.findUnique.mockResolvedValue({ id: "evt_1", type: "checkout.session.completed" });
+    beforeEach(() => {
+      stripe.webhooks.constructEvent.mockReturnValue(checkoutEvent("completed"));
+      prisma.stripeEvent.updateMany.mockResolvedValueOnce({ count: 0 });
       prisma.order.findUniqueOrThrow.mockResolvedValue(orderSummary);
-      mailService.sendOrderReceiptEmail.mockResolvedValue(undefined);
+    });
 
-      const result = await service().recoverUnsentReceipts();
+    it("claims a queued receipt before sending it on replay", async () => {
+      prisma.stripeEvent.findUniqueOrThrow.mockResolvedValue({
+        receiptOrderId: "order-1",
+        receiptQueuedAt: new Date(),
+        receiptStartedAt: null,
+      });
 
-      expect(result.recovered).toBe(2);
-      expect(result.failed).toBe(0);
-      expect(mailService.sendOrderReceiptEmail).toHaveBeenCalledTimes(2);
+      await service().handleWebhook(signedStripeRequest() as never);
+
+      expect(prisma.payment.upsert).not.toHaveBeenCalled();
+      expect(mailService.sendOrderReceiptEmail).toHaveBeenCalledTimes(1);
+      expect(prisma.stripeEvent.updateMany).toHaveBeenLastCalledWith({
+        where: expect.objectContaining({ receiptStartedAt: null, receiptSentAt: null }),
+        data: { receiptStartedAt: expect.any(Date) },
+      });
       expect(prisma.stripeEvent.update).toHaveBeenCalledWith({
-        where: { id: "evt_1" },
+        where: { id: "evt_completed" },
         data: { receiptSentAt: expect.any(Date) },
       });
     });
 
-    it("does not recover events that already have receiptSentAt", async () => {
-      prisma.stripeEvent.findMany.mockResolvedValue([
-        { id: "evt_1", receiptOrderId: "order-1", processedAt: new Date(), receiptSentAt: new Date(), type: "checkout.session.completed" },
-      ]);
+    it.each([
+      { receiptQueuedAt: null, receiptStartedAt: null },
+      { receiptQueuedAt: new Date(), receiptStartedAt: new Date() },
+    ])("does not resend a receipt with uncertain delivery: %j", async (state) => {
+      prisma.stripeEvent.findUniqueOrThrow.mockResolvedValue({
+        receiptOrderId: "order-1",
+        ...state,
+      });
 
-      const result = await service().recoverUnsentReceipts();
+      await service().handleWebhook(signedStripeRequest() as never);
 
-      expect(result.recovered).toBe(0);
-      expect(result.failed).toBe(0);
       expect(mailService.sendOrderReceiptEmail).not.toHaveBeenCalled();
     });
 
-    it("does not recover events that are not yet processed", async () => {
-      prisma.stripeEvent.findMany.mockResolvedValue([
-        { id: "evt_1", receiptOrderId: "order-1", processedAt: null, receiptSentAt: null, type: "checkout.session.completed" },
-      ]);
+    it("does not send if another worker has claimed the receipt", async () => {
+      prisma.stripeEvent.updateMany.mockResolvedValueOnce({ count: 0 });
+      prisma.stripeEvent.findUniqueOrThrow.mockResolvedValue({
+        receiptOrderId: "order-1",
+        receiptQueuedAt: new Date(),
+        receiptStartedAt: null,
+      });
 
-      const result = await service().recoverUnsentReceipts();
+      await service().handleWebhook(signedStripeRequest() as never);
 
-      expect(result.recovered).toBe(0);
-      expect(result.failed).toBe(0);
       expect(mailService.sendOrderReceiptEmail).not.toHaveBeenCalled();
-    });
-
-    it("counts events without receiptOrderId as failed", async () => {
-      prisma.stripeEvent.findMany.mockResolvedValue([
-        { id: "evt_1", receiptOrderId: null, processedAt: new Date(), receiptSentAt: null, type: "checkout.session.completed" },
-      ]);
-
-      const result = await service().recoverUnsentReceipts();
-
-      expect(result.recovered).toBe(0);
-      expect(result.failed).toBe(1);
-      expect(mailService.sendOrderReceiptEmail).not.toHaveBeenCalled();
+      expect(prisma.stripeEvent.update).not.toHaveBeenCalled();
     });
   });
 });
