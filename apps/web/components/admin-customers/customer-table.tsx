@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -36,12 +36,18 @@ import type {
 import { CustomerDetail } from "./customer-detail";
 
 const features = tableFeatures({});
+const subscribeToHydration = () => () => {};
 const columnHelper = createColumnHelper<
   typeof features,
   AdminCustomerListItem
 >();
 
 export function CustomerTable() {
+  const tabsReady = useSyncExternalStore(
+    subscribeToHydration,
+    () => true,
+    () => false,
+  );
   const [customers, setCustomers] = useState<AdminCustomerListItem[]>([]);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<AdminCustomerStatus>("ALL");
@@ -302,6 +308,7 @@ export function CustomerTable() {
           <button
             type="button"
             role="tab"
+            disabled={!tabsReady}
             aria-selected={source === "REGISTERED"}
             className={source === "REGISTERED" ? "active" : undefined}
             onClick={() => {
@@ -316,6 +323,7 @@ export function CustomerTable() {
           <button
             type="button"
             role="tab"
+            disabled={!tabsReady}
             aria-selected={source === "GUEST"}
             className={source === "GUEST" ? "active" : undefined}
             onClick={() => {
@@ -592,6 +600,10 @@ export function CustomerTable() {
         .crm-source-tabs button.active {
           color: #fff;
           background: var(--color-brand-dark);
+        }
+
+        .crm-source-tabs button:disabled {
+          cursor: wait;
         }
 
         .crm-filters label {

@@ -1,4 +1,10 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Page,
+  type Route,
+  type TestInfo,
+} from "@playwright/test";
 import path from "node:path";
 import {
   crmScenarios,
@@ -131,10 +137,27 @@ test("CRM separates registered accounts from guest buyers", async ({
   page,
 }, testInfo) => {
   const state = await mockAdminCustomers(page);
-  await page.goto("/admin/clientes");
+  let releaseScripts = () => {};
+  const scriptsReady = new Promise<void>((resolve) => {
+    releaseScripts = resolve;
+  });
+  const delayScripts = async (route: Route) => {
+    if (route.request().resourceType() === "script") await scriptsReady;
+    await route.continue();
+  };
+  await page.route("**/_next/static/**", delayScripts);
+  const guestsTab = page.getByRole("tab", { name: "Invitados" });
+  try {
+    await page.goto("/admin/clientes", { waitUntil: "commit" });
+    await expect(guestsTab).toBeVisible();
+    await expect(guestsTab).toBeDisabled();
+  } finally {
+    releaseScripts();
+    await page.unroute("**/_next/static/**", delayScripts);
+  }
 
-  await page.getByRole("tab", { name: "Invitados" }).click();
-  await expect(page.getByRole("tab", { name: "Invitados" })).toHaveAttribute("aria-selected", "true");
+  await guestsTab.click();
+  await expect(guestsTab).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText("1-1 de 1")).toBeVisible();
   await expect(
     page.getByText("Compra Invitada", { exact: true }),

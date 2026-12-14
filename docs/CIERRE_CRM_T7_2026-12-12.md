@@ -1,5 +1,41 @@
 # Cierre de CRM T7: base limpia y tres bloques
 
+> Actualización: 2026-12-14 10:28:19 +01:00 (Europe/Madrid). El texto del
+> 12 de diciembre es histórico. CRM T7 quedó integrado en `f56bcdd` y el usuario
+> confirmó su despliegue (hora no registrada). El ajuste posterior está
+> verificado localmente sobre ese SHA en `fix/crm-t7-integracion`, sin commit ni
+> publicación. El despliegue del código no acredita que el lector SQL esté activo.
+
+## Verificación de cierre local · 2026-12-14
+
+Ventana: 10:20:02–10:28:19 +01:00 (Europe/Madrid).
+
+- **Invitados (EST-02-CRM):** la traza anterior solo mostró peticiones de
+  Registrados. Retrasar los scripts en Playwright reprodujo una pestaña
+  pulsable antes de la hidratación. Se deshabilitaron ambas pestañas hasta
+  hidratarse. La regresión pasó 6/6 (escritorio y móvil, tres veces cada uno).
+  Suite completa: 81 aprobadas y 1 omitida (tablet se ejecuta una vez), salida 0.
+- **CRM con datos reales de prueba:** `node scripts/verify-postgres-native.mjs
+  --crm-browser`, salida 0. Seis recorridos de Chrome, Next, Nest y PostgreSQL,
+  sin interceptar la API. El verificador observó 18 páginas SQL; comprobó el
+  lector anterior con el flag apagado y cobertura incompleta, y el lector SQL
+  con el flag activo y cobertura suficiente. También comprobó 2FA, 401/403,
+  privacidad, reparación y revocación. PostgreSQL temporal detenido, sin
+  servicio registrado.
+- **Índice:** `node scripts/verify-postgres-native.mjs --crm`, salida 0:
+  151 comparaciones, 36 desempates y volumen de 1.000 y 10.000 identidades
+  sintéticas. Se verificaron persistencia, reversión transaccional, cobertura,
+  anonimización, compatibilidad de collations y CLI acotada.
+- **Controles comunes:** 396 pruebas de API en 38 suites, compilación API/web,
+  lint, `test:toolchain` y `git diff --check`, salida 0. Restaurados los
+  archivos generados por estas pruebas; se conservaron evidencias preexistentes.
+
+**Operación:** la reparación del índice sigue siendo explícita mediante el CLI;
+no hay un proceso automático que deba reiniciarse o quedarse ejecutándose.
+La configuración real de Render y la cobertura/compatibilidad allí siguen
+sin verificar. Mantener el valor existente de `CRM_GUEST_SQL_ENABLED` y
+separar cualquier activación de la entrega del arreglo de Invitados.
+
 Documentado: 2026-12-12 17:07:49 +01:00 (Europe/Madrid).
 Preparacion/verificacion: 2026-12-12 16:55:50 a 17:07:49 +01:00.
 Base: ec752fad0ae5ba4c20190bcbffd74da19b4032f4, main remoto reconfirmado.

@@ -102,6 +102,14 @@ async function main() {
   const { NestFactory } = apiRequire("@nestjs/core");
   const { ValidationPipe } = apiRequire("@nestjs/common");
   const { ConfigService } = apiRequire("@nestjs/config");
+  const guestReader = require("../apps/api/dist/src/admin-customers/guest-customer-page");
+  const readGuestCustomerPage = guestReader.readGuestCustomerPage;
+  let sqlPages = 0;
+  guestReader.readGuestCustomerPage = async (...args) => {
+    const result = await readGuestCustomerPage(...args);
+    if (result !== null) sqlPages++;
+    return result;
+  };
   const { AppModule } = require("../apps/api/dist/src/app.module");
   const {
     TotpCryptoService,
@@ -315,7 +323,17 @@ async function main() {
       await expect(
         page.getByRole("heading", { name: "Clientes", exact: true }),
       ).toBeVisible();
-      await page.getByRole("tab", { name: "Invitados", exact: true }).click();
+      const previousSqlPages = sqlPages;
+      await Promise.all([
+        page.waitForResponse((response) => {
+          const url = new URL(response.url());
+          return url.pathname === "/admin/customers" &&
+            url.searchParams.get("source") === "GUEST" &&
+            response.ok();
+        }),
+        page.getByRole("tab", { name: "Invitados", exact: true }).click(),
+      ]);
+      assert.equal(sqlPages, previousSqlPages + (enabled ? 1 : 0));
       await expect(page.getByText("1-25 de 30", { exact: true })).toBeVisible();
       await page
         .getByRole("button", { name: "Pagina siguiente", exact: true })
@@ -361,10 +379,12 @@ async function main() {
     }
   }
   await prisma.orderCustomerIndex.delete({ where: { orderId: rows[0].id } });
+  const previousSqlPages = sqlPages;
   const fallback = await context.request.get(
     apiUrl + "/admin/customers?source=GUEST&q=CRM%20REAL%2001",
   );
   assert.deepEqual(await fallback.json(), baselines.get("desktop"));
+  assert.equal(sqlPages, previousSqlPages);
   assert.equal((await repairOrderCustomerIndex(prisma)).complete, true);
   const newOrder = order(31);
   await prisma.order.create({
@@ -440,11 +460,13 @@ async function main() {
     realStack: "Chrome -> Next -> Nest AppModule -> PostgreSQL",
     mockedCrmEndpoints: 0,
     viewportFlagComparisons: checks,
+    sqlPages,
     checks: [
       "real login/2FA",
       "401",
       "403",
       "pagination",
+      "active reader by flag and index coverage",
       "search",
       "exact totals",
       "masked identity",
