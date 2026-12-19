@@ -1,7 +1,7 @@
 # Estado de trabajo
 
-Ultima edicion documental: 2026-12-19 15:34:46 +01:00 (Europe/Madrid).
-Motivo: confirmacion de despliegue de Portada-T1 por el usuario y verificacion local de Portada-T2.
+Ultima edicion documental: 2026-12-19 17:45:31 +01:00 (Europe/Madrid).
+Motivo: confirmacion de despliegue de Portada-T2 y verificacion local de Portada-T3.
 Norma obligatoria: [documentacion y trazabilidad](./NORMA_DOCUMENTACION.md).
 
 Actualizado: 2026-12-13. Este indice prevalece para el estado y el orden de
@@ -17,8 +17,13 @@ Verificacion publica 15:07:40 +01:00: `/` y su CSS devolvieron HTTP 200,
 sin detectar la regla nueva en esa respuesta. A las 15:07:56 +01:00,
 GitHub no mostraba estados ni despliegues para el SHA. Posteriormente el usuario
 confirmo el despliegue en Render (hora de despliegue no registrada).
-Portada-T2 implementada y probada localmente sobre `e9c6115`, sin commit ni
-publicacion; pendiente de revision visual del usuario. Evidencia en la spec.
+Portada-T2: commit `a8a79e3` a las 16:25:57 +01:00 del 2026-12-19;
+push y `git ls-remote --heads origin main` confirmados a las 16:26:01 +01:00.
+El usuario confirma despliegue y reinicio de API y web en Render; hora del
+despliegue no registrada. A las 17:43 +01:00 el agente comprobo HTTP 200
+en portada y `/health`, sin pedidos de prueba ni acreditacion del SHA por HTTP.
+Portada-T3 implementada y verificada en local sobre `a8a79e3`; pendiente de
+revision visual, sin commit ni publicacion. Evidencia en la spec.
 T7 se coordina con EST-12. Este registro no modifica las prioridades operativas.
 
 PRIORIDAD 2026-12-13 19:21:45 +01:00 (Europe/Madrid):

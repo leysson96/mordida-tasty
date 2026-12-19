@@ -1,10 +1,10 @@
 # Estabilización de la portada pública de Mordida Tasty
 
 - **Documentado:** 2026-12-18 09:57:27 +01:00 (Europe/Madrid).
-- **Última actualización:** 2026-12-19 15:34:46 +01:00 (Europe/Madrid).
+- **Última actualización:** 2026-12-19 17:45:31 +01:00 (Europe/Madrid).
 - **Auditoría/verificación realizada:** auditoría de portada del 2026-12-17, hora exacta de inicio y fin no registrada. El 2026-12-18 se contrastaron la base Git y las versiones de npm (ver registro). No se repitió la auditoría ni se ejecutaron pruebas funcionales al redactar este plan.
 - **Base revisada:** `fix/crm-t7-integracion`, `13b1f7ce99c437bd16eb22358d331ecc775442fe`, coincidente con `origin/main` en la consulta. El worktree `/.worktrees/estabilizacion-ec752fa` del repositorio contiene capturas e informes locales previos que se deben preservar.
-- **Estado:** T1 publicada en `e9c6115`, despliegue confirmado por el usuario (hora no registrada). T2 verificada en local sobre ese SHA en la rama de integración, sin commit ni despliegue. T3–T9 pendientes.
+- **Estado:** T1 (`e9c6115`) y T2 (`a8a79e3`) publicadas, despliegues confirmados por el usuario (horas no registradas). T3 verificada localmente sobre T2 en la rama de integración; sin commit ni despliegue. T4–T9 pendientes.
 - **Alcance:** portada `/`, navegación pública relacionada y recorrido carta → carrito → checkout. Preparación técnica y de pruebas; sin cambios de código ni de dependencias en esta fase.
 
 ## Contexto
@@ -108,6 +108,7 @@ El entorno observado usa Node `22.19.0` y npm `10.9.3`. Las versiones consultada
 - **Hacer:** desacoplar la carga de `/menu` y `/settings/public`. Mantener la carta disponible si solo fallan los ajustes; indicar estado desconocido sin prometer que se puede comprar. Distinguir carga, carta vacía y error, y ofrecer «Reintentar» a la petición afectada.
 - **Archivos previstos:** `apps/web/components/menu-client.tsx`, `e2e/menu-edge-states.spec.ts` y su fixture compartido si hace falta.
 - **Verify:** `npm run test:e2e -- e2e/menu-edge-states.spec.ts`; simular cada fallo por separado, respuesta lenta, catálogo vacío y recuperación. El catálogo cargado permanece al reintentar los ajustes.
+- **Verificación local 2026-12-19, 17:43–17:45:31 +01:00 (Europe/Madrid):** 12/12 casos en la suite de carta, lint y compilación web con salida 0. Con Playwright estable 1.66.1, 16/16 incluyendo las regresiones de pausa manual y cierre por horario (Chrome escritorio/móvil). Se retuvo cada respuesta antes de simular un fallo y se verificó que el reintento no volvía a solicitar el recurso sano. Capturas: `%TEMP%\opencode\portada-t3-20261219\estable`. Sin cambios de dependencias ni de API.
 
 ### T4: HTML inicial y metadatos coherentes
 

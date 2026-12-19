@@ -39,13 +39,35 @@ import { ProductImage } from "./product-image";
 // Promotion dates are business-calendar dates, not UTC timestamps.
 const PROMOTION_TIMEZONE = "Europe/Madrid";
 const PROMOTION_ROTATION_MS = 5600;
+const emptyCategories: Category[] = [];
+
+function usePublicResource<T>(path: string) {
+  const [data, setData] = useState<T>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api<T>(path, { signal: controller.signal }).then(
+      result => { if (!controller.signal.aborted) setData(result); },
+      () => { if (!controller.signal.aborted) setFailed(true); },
+    );
+    return () => controller.abort();
+  }, [path, attempt]);
+
+  function retry() {
+    setFailed(false);
+    setAttempt(current => current + 1);
+  }
+  return { data, failed, retry };
+}
 
 export function MenuClient() {
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [publicSettings, setPublicSettings] = useState<PublicSettings>();
+  const menu = usePublicResource<Category[]>("/menu");
+  const settings = usePublicResource<PublicSettings>("/settings/public");
+  const categories = menu.data ?? emptyCategories;
+  const publicSettings = settings.data;
   const [selectedSlug, setSelectedSlug] = useState<string>();
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
   const [promotionIndex, setPromotionIndex] = useState(0);
   const [promotionPaused, setPromotionPaused] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
@@ -69,32 +91,14 @@ export function MenuClient() {
   const showAbout = Boolean(siteContent.aboutText.trim());
   const showStoryLocation = showLocation || showAbout;
 
-  useEffect(() => {
-    Promise.all([
-      api<Category[]>("/menu"),
-      api<PublicSettings>("/settings/public"),
-    ])
-      .then(([menuData, settingsData]) => {
-        setCategories(menuData);
-        setPublicSettings(settingsData);
-        const featuredSlug =
-          settingsData.siteContent?.featuredProductSlug ??
-          brandConfig.featuredProductSlug;
-        setSelectedSlug(
-          menuData.find((category) =>
-            category.products?.some((product) => product.slug === featuredSlug),
-          )?.slug ?? menuData[0]?.slug,
-        );
-      })
-      .catch((requestError: Error) => setError(requestError.message))
-      .finally(() => setLoading(false));
-  }, []);
-
   const selectedCategory = useMemo(
     () =>
       categories.find((category) => category.slug === selectedSlug) ??
+      categories.find((category) =>
+        category.products?.some(product => product.slug === siteContent.featuredProductSlug),
+      ) ??
       categories[0],
-    [categories, selectedSlug],
+    [categories, selectedSlug, siteContent.featuredProductSlug],
   );
   const visiblePromotions = useMemo(
     () =>
@@ -238,9 +242,17 @@ export function MenuClient() {
                 <MapPin aria-hidden="true" size={16} />
                 Envio
               </dt>
-              <dd>{formatMoney(publicSettings?.deliveryFeeCents ?? 0)}</dd>
+              <dd>{publicSettings ? formatMoney(publicSettings.deliveryFeeCents) : "Sin confirmar"}</dd>
             </div>
           </dl>
+          {settings.failed && (
+            <div role="alert">
+              <p>No se pudo consultar el estado del servicio.</p>
+              <button type="button" className="button secondary" onClick={settings.retry}>
+                Reintentar consulta del servicio
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
@@ -263,13 +275,16 @@ export function MenuClient() {
           />
         )}
 
-        {loading ? (
-          <div className="empty-state">
-            <RefreshCw className="spin" aria-hidden="true" />
-            Cargando menu
+        {menu.failed ? (
+          <div className="empty-state error" role="alert">
+            <p>No se pudo cargar la carta.</p>
+            <button type="button" className="button secondary" onClick={menu.retry}>Reintentar carta</button>
           </div>
-        ) : error ? (
-          <div className="empty-state error">{error}</div>
+        ) : !menu.data ? (
+          <div className="empty-state" role="status">
+            <RefreshCw className="spin" aria-hidden="true" />
+            Cargando carta…
+          </div>
         ) : categories.length === 0 ? (
           <div className="empty-state menu-empty-state">
             La carta todavia no tiene productos disponibles.

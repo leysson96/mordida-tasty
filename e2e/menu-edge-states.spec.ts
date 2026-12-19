@@ -67,3 +67,56 @@ test("empty menu shows a stable empty state", async ({ page }) => {
   ).toBeVisible();
   await expect(page.locator(".product-card")).toHaveCount(0);
 });
+
+for (const failingPath of ["/menu", "/settings/public"] as const) {
+  test(`slow or failed ${failingPath} can be retried independently`, async ({ page }, testInfo) => {
+    await mockMordidaApi(page);
+    const menuFails = failingPath === "/menu";
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    let fail = true;
+    let otherRequests = 0;
+    await page.route(`**${menuFails ? "/settings/public" : "/menu"}`, route => {
+      otherRequests++;
+      return route.fallback();
+    });
+    await page.route(`**${failingPath}`, async route => {
+      await pending;
+      if (fail) await route.abort("failed");
+      else await route.fallback();
+    });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    const card = page.locator(".product-card").filter({ hasText: "Mordida Smash" });
+    const service = page.locator(".hero-service");
+    try {
+      if (menuFails) {
+        await expect(service).toContainText("Abierto ahora");
+        await expect(page.getByRole("status").filter({ hasText: "Cargando carta" })).toBeVisible();
+      } else {
+        await expect(card).toBeVisible();
+        await expect(service).toContainText("Estado sin confirmar");
+      }
+    } finally {
+      release();
+    }
+
+    const retry = page.getByRole("button", {
+      name: menuFails ? "Reintentar carta" : "Reintentar consulta del servicio",
+    });
+    await expect(retry).toBeVisible();
+    if (!menuFails) {
+      await card.getByTitle("Anadir al carrito").click();
+      await expect(page.getByRole("link", { name: /Carrito con 1 productos/ })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Ver la carta" })).toBeVisible();
+    }
+    await retry.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(menuFails ? "carta.png" : "servicio.png") });
+    const previousCount = otherRequests;
+    fail = false;
+    await retry.click();
+    await expect(card).toBeVisible();
+    await expect(service).toContainText("Abierto ahora");
+    await expect(retry).toHaveCount(0);
+    expect(otherRequests).toBe(previousCount);
+  });
+}
