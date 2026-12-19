@@ -33,10 +33,13 @@ const adminLinks = [
 ] as const;
 
 export function SiteHeader() {
-  const { totalItems } = useCart();
   const pathname = usePathname();
+  // Home renders the same header with the public settings already read by the page.
+  return pathname === '/' ? null : <StandaloneHeader />;
+}
+
+function StandaloneHeader() {
   const [siteContent, setSiteContent] = useState<SiteContent>(brandConfig);
-  const isAdminRoute = pathname?.startsWith('/admin') ?? false;
 
   useEffect(() => {
     let mounted = true;
@@ -53,6 +56,14 @@ export function SiteHeader() {
       mounted = false;
     };
   }, []);
+
+  return <SiteHeaderContent siteContent={siteContent} />;
+}
+
+export function SiteHeaderContent({ siteContent }: { siteContent: SiteContent }) {
+  const { totalItems } = useCart();
+  const pathname = usePathname();
+  const isAdminRoute = pathname?.startsWith('/admin') ?? false;
 
   useEffect(() => {
     document.documentElement.style.setProperty('--runtime-font-sans', siteContent.fontFamily);

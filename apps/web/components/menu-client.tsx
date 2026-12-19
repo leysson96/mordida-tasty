@@ -35,36 +35,42 @@ import {
 } from "../lib/types";
 import { useCart } from "./cart-provider";
 import { ProductImage } from "./product-image";
+import { SiteHeaderContent } from "./site-header";
 
 // Promotion dates are business-calendar dates, not UTC timestamps.
 const PROMOTION_TIMEZONE = "Europe/Madrid";
 const PROMOTION_ROTATION_MS = 5600;
 const emptyCategories: Category[] = [];
 
-function usePublicResource<T>(path: string) {
+function usePublicResource<T>(path: string, initialData?: T) {
   const [data, setData] = useState<T>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (initialData !== undefined) return;
     const controller = new AbortController();
     api<T>(path, { signal: controller.signal }).then(
       result => { if (!controller.signal.aborted) setData(result); },
       () => { if (!controller.signal.aborted) setFailed(true); },
     );
     return () => controller.abort();
-  }, [path, attempt]);
+  }, [path, attempt, initialData]);
 
   function retry() {
     setFailed(false);
     setAttempt(current => current + 1);
   }
-  return { data, failed, retry };
+  return { data: initialData ?? data, failed: initialData === undefined && failed, retry };
 }
 
-export function MenuClient() {
-  const menu = usePublicResource<Category[]>("/menu");
-  const settings = usePublicResource<PublicSettings>("/settings/public");
+export function MenuClient({ initialMenu, initialSettings, initialTime }: {
+  initialMenu?: Category[];
+  initialSettings?: PublicSettings;
+  initialTime: number;
+}) {
+  const menu = usePublicResource<Category[]>("/menu", initialMenu);
+  const settings = usePublicResource<PublicSettings>("/settings/public", initialSettings);
   const categories = menu.data ?? emptyCategories;
   const publicSettings = settings.data;
   const [selectedSlug, setSelectedSlug] = useState<string>();
@@ -106,10 +112,13 @@ export function MenuClient() {
         publicSettings?.promotionCampaign,
         publicSettings?.discountCampaigns ?? [],
         categories,
-        new Date(),
+        initialMenu && initialSettings ? new Date(initialTime) : new Date(),
       ),
     [
       categories,
+      initialMenu,
+      initialSettings,
+      initialTime,
       publicSettings?.discountCampaigns,
       publicSettings?.promotionCampaign,
     ],
@@ -158,6 +167,8 @@ export function MenuClient() {
   }, [prefersReducedMotion, promotionPaused, visiblePromotions.length]);
 
   return (
+    <>
+    <SiteHeaderContent siteContent={siteContent} />
     <main className="menu-page">
       <section className="sales-hero">
         <Image
@@ -432,6 +443,7 @@ export function MenuClient() {
         </section>
       )}
     </main>
+    </>
   );
 }
 

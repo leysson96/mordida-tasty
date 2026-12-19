@@ -1,10 +1,10 @@
 # Estabilización de la portada pública de Mordida Tasty
 
 - **Documentado:** 2026-12-18 09:57:27 +01:00 (Europe/Madrid).
-- **Última actualización:** 2026-12-19 17:45:31 +01:00 (Europe/Madrid).
+- **Última actualización:** 2026-12-19 22:03:30 +01:00 (Europe/Madrid).
 - **Auditoría/verificación realizada:** auditoría de portada del 2026-12-17, hora exacta de inicio y fin no registrada. El 2026-12-18 se contrastaron la base Git y las versiones de npm (ver registro). No se repitió la auditoría ni se ejecutaron pruebas funcionales al redactar este plan.
 - **Base revisada:** `fix/crm-t7-integracion`, `13b1f7ce99c437bd16eb22358d331ecc775442fe`, coincidente con `origin/main` en la consulta. El worktree `/.worktrees/estabilizacion-ec752fa` del repositorio contiene capturas e informes locales previos que se deben preservar.
-- **Estado:** T1 (`e9c6115`) y T2 (`a8a79e3`) publicadas, despliegues confirmados por el usuario (horas no registradas). T3 verificada localmente sobre T2 en la rama de integración; sin commit ni despliegue. T4–T9 pendientes.
+- **Estado:** T1 (`e9c6115`) y T2 (`a8a79e3`) desplegadas según el usuario (horas no registradas). T3 publicada (`ba4db03`), sin confirmación de Render. T4 probada en local, sin commit ni publicación. T5–T9 pendientes.
 - **Alcance:** portada `/`, navegación pública relacionada y recorrido carta → carrito → checkout. Preparación técnica y de pruebas; sin cambios de código ni de dependencias en esta fase.
 
 ## Contexto
@@ -112,9 +112,14 @@ El entorno observado usa Node `22.19.0` y npm `10.9.3`. Las versiones consultada
 
 ### T4: HTML inicial y metadatos coherentes
 
+- **Revisión previa a publicación (2026-12-19 22:01:36–22:03:30 +01:00, Europe/Madrid):** sin bloqueos en el diff sobre `ba4db03`; lint y build web correctos. Suites de cookies, imágenes, carta y smoke: 58 pasaron y 4 combinaciones de ancho/dispositivo omitidas por diseño. Repetida la verificación de HTML sin JavaScript, edición del contenido del origen, ausencia de consultas duplicadas y recuperación independiente con errores HTTP reales en local. Sin comprobación del despliegue de T4 en Render.
+
 - **Hacer:** tras T3, cargar en servidor los datos públicos iniciales necesarios y usar el mismo contenido activo en HTML, título, descripción, Open Graph y JSON-LD. Evitar duplicar solicitudes cuando ya se tiene el dato y documentar cómo se refleja una edición de administración (estrategia de frescura y comportamiento si falla la API). Mantener los fallos independientes.
 - **Archivos previstos:** `apps/web/app/page.tsx`, `apps/web/app/layout.tsx` y `apps/web/components/menu-client.tsx`; reutilizar el cliente público en `apps/web/lib/api.ts` según corresponda.
 - **Verify:** `npm run build -w @mordida/web`; inspeccionar la respuesta HTTP local y comprobar que el catálogo y los metadatos reflejan los datos activos, antes y después de una edición. Probar también el fallo de cada origen. Para una carga de servidor usar un origen HTTP local; interceptar solo en el navegador no cubre esa petición. Ejecutar Lighthouse antes y después contra builds locales comparables, con la misma red, dispositivo, catálogo y consentimiento.
+- **Frescura y fallos:** `/` se renderiza por petición con datos públicos sin caché persistente. Página y metadatos comparten la lectura de ajustes de esa petición; la cabecera de portada y la carta reutilizan los datos al hidratar. La siguiente petición refleja las ediciones guardadas (las vistas previas almacenadas por terceros tienen su propia caché). Límite de espera del servidor: 2,5 s por origen, en paralelo. Si uno falla, se entrega el otro; el navegador puede recuperar el que falta. Si no se obtienen los ajustes para el HTML, los metadatos usan una descripción neutra.
+- **Verificación local 2026-12-19, 18:34:51–18:39:53 +01:00 (Europe/Madrid), base `ba4db03`:** lint y build web correctos (`ƒ /`); 30/30 pruebas de carta y smoke en móvil/escritorio. Con build de producción y origen HTTP en loopback: HTML sin JS con productos, título, descripción, Open Graph y JSON-LD activos; edición del contenido del origen visible sin recompilar. Un GET por recurso en servidor y ninguno repetido durante la hidratación. Se simuló HTTP 503 en cada origen y se verificó recuperación. Playwright 1.66.1 para comprobaciones de SSR; capturas y script en `%TEMP%\opencode\portada-t4`. No se editó la tienda real.
+- **Lighthouse 13.9.1, laboratorio móvil local:** pasadas individuales aisladas antes/después, mismo catálogo, origen, Chrome y consentimiento nuevo: puntuación 91→93, LCP 2,55→2,24 s, CLS 0,149→0,149, TBT 45→18 ms. Una pasada adicional concurrente con E2E dio TBT 267 ms; no se usa como comparación aislada. Son muestras, no métricas de producción. Sin migraciones, dependencias nuevas del proyecto ni cambios en la API. Despliegue de T4 solo web; para revertir, volver a la versión web T3.
 
 ### T5: Accesibilidad de navegación y promociones
 
