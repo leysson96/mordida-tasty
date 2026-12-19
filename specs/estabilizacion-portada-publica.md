@@ -1,10 +1,10 @@
 # Estabilización de la portada pública de Mordida Tasty
 
 - **Documentado:** 2026-12-18 09:57:27 +01:00 (Europe/Madrid).
-- **Última actualización:** 2026-12-19 22:03:30 +01:00 (Europe/Madrid).
+- **Última actualización:** 2026-12-19 22:43:33 +01:00 (Europe/Madrid).
 - **Auditoría/verificación realizada:** auditoría de portada del 2026-12-17, hora exacta de inicio y fin no registrada. El 2026-12-18 se contrastaron la base Git y las versiones de npm (ver registro). No se repitió la auditoría ni se ejecutaron pruebas funcionales al redactar este plan.
 - **Base revisada:** `fix/crm-t7-integracion`, `13b1f7ce99c437bd16eb22358d331ecc775442fe`, coincidente con `origin/main` en la consulta. El worktree `/.worktrees/estabilizacion-ec752fa` del repositorio contiene capturas e informes locales previos que se deben preservar.
-- **Estado:** T1 (`e9c6115`) y T2 (`a8a79e3`) desplegadas según el usuario (horas no registradas). T3 publicada (`ba4db03`), sin confirmación de Render. T4 probada en local, sin commit ni publicación. T5–T9 pendientes.
+- **Estado:** T1 y T2 desplegadas según el usuario. T3 publicada (`ba4db03`); T4 publicada (`c0e1ac0`) y su comportamiento observado en producción tras el reinicio comunicado. T5 verificada en local, sin commit ni publicación. T6–T9 pendientes.
 - **Alcance:** portada `/`, navegación pública relacionada y recorrido carta → carrito → checkout. Preparación técnica y de pruebas; sin cambios de código ni de dependencias en esta fase.
 
 ## Contexto
@@ -123,9 +123,12 @@ El entorno observado usa Node `22.19.0` y npm `10.9.3`. Las versiones consultada
 
 ### T5: Accesibilidad de navegación y promociones
 
+- **Revisión previa a publicación (2026-12-19 22:41:38–22:43:33 +01:00, Europe/Madrid):** lint y compilación web correctos; 52 E2E pasaron y 4 combinaciones de pantalla se omitieron por diseño. Se repitió el recorrido de teclado, foco, selección, pausa/reanudación y movimiento reducido con lector virtual en escritorio y móvil. Sin prueba de audio con lector nativo.
+
 - **Hacer:** añadir «Saltar al contenido», usar botones de categoría con estado de selección anunciado, dar nombres específicos a las acciones de producto y ofrecer pausa/reanudación persistente del carrusel, con pausa al recibir foco y respeto a movimiento reducido.
 - **Archivos previstos:** `apps/web/components/menu-client.tsx`, `apps/web/app/globals.css` y el layout público si el enlace se integra antes de la cabecera.
 - **Verify:** navegar solo con teclado y comprobar foco, salto al contenido, selección y nombres con lector de pantalla. Con varias promociones verificar que no avanzan mientras haya foco o una pausa manual, que se pueden reanudar y que el movimiento reducido evita la rotación automática. Ejecutar el smoke de portada.
+- **Verificación local del 2026-12-19, 22:35:05–22:39:37 +01:00 (Europe/Madrid):** lint y build web correctos; 32/32 E2E (smoke, estados de carta y precio promocional). En Chrome a 390 y 1440 px, dos promociones simuladas: salto con Tab/Enter, categorías con selección única, acciones con nombre de producto, pausa por foco, pausa manual al salir, reanudación, avance manual y movimiento reducido. Playwright 1.66.1 y lector virtual Guidepup 0.33.0 en entorno temporal: se comprobaron nombres y estado expuestos; sin prueba auditiva manual con lector nativo. Capturas, transcripciones y recorrido en `%TEMP%\opencode\portada-t5`. Solo web, sin cambios de dependencias del proyecto ni migraciones.
 
 ### T6: Carta más cerca en móvil
 

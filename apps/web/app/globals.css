@@ -508,6 +508,18 @@ p {
   padding-top: 30px;
 }
 
+.skip-to-content {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 70;
+  transform: translateY(calc(-100% - 16px));
+}
+
+.skip-to-content:focus {
+  transform: none;
+}
+
 .featured-promotion-carousel {
   position: relative;
   margin: 10px 0 30px;

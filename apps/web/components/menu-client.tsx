@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Image from "./site-image";
 import {
   ArrowRight,
@@ -74,9 +74,6 @@ export function MenuClient({ initialMenu, initialSettings, initialTime }: {
   const categories = menu.data ?? emptyCategories;
   const publicSettings = settings.data;
   const [selectedSlug, setSelectedSlug] = useState<string>();
-  const [promotionIndex, setPromotionIndex] = useState(0);
-  const [promotionPaused, setPromotionPaused] = useState(false);
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const { addItem } = useCart();
   const siteContent = { ...brandConfig, ...publicSettings?.siteContent };
   const serviceReason = publicSettings?.serviceStatus?.reason;
@@ -124,52 +121,11 @@ export function MenuClient({ initialMenu, initialSettings, initialTime }: {
     ],
   );
 
-  useEffect(() => {
-    if (typeof window === "undefined") {
-      return undefined;
-    }
-
-    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const updatePreference = () => {
-      setPrefersReducedMotion(mediaQuery.matches);
-    };
-
-    updatePreference();
-    mediaQuery.addEventListener("change", updatePreference);
-
-    return () => {
-      mediaQuery.removeEventListener("change", updatePreference);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (promotionIndex >= visiblePromotions.length) {
-      setPromotionIndex(0);
-    }
-  }, [promotionIndex, visiblePromotions.length]);
-
-  useEffect(() => {
-    if (
-      visiblePromotions.length <= 1 ||
-      promotionPaused ||
-      prefersReducedMotion
-    ) {
-      return undefined;
-    }
-
-    const intervalId = window.setInterval(() => {
-      setPromotionIndex((current) => (current + 1) % visiblePromotions.length);
-    }, PROMOTION_ROTATION_MS);
-
-    return () => {
-      window.clearInterval(intervalId);
-    };
-  }, [prefersReducedMotion, promotionPaused, visiblePromotions.length]);
-
   return (
     <>
+    <a className="button secondary skip-to-content" href="#contenido">Saltar al contenido</a>
     <SiteHeaderContent siteContent={siteContent} />
-    <main className="menu-page">
+    <main className="menu-page" id="contenido" tabIndex={-1}>
       <section className="sales-hero">
         <Image
           src={siteContent.heroImage}
@@ -278,11 +234,8 @@ export function MenuClient({ initialMenu, initialSettings, initialTime }: {
 
         {visiblePromotions.length > 0 && (
           <FeaturedPromotionCarousel
-            activeIndex={promotionIndex}
             promotions={publicSettings?.openNow ? visiblePromotions :
               visiblePromotions.map(promotion => ({ ...promotion, ctaLabel: "Ver producto" }))}
-            onPauseChange={setPromotionPaused}
-            onSelect={setPromotionIndex}
           />
         )}
 
@@ -304,13 +257,14 @@ export function MenuClient({ initialMenu, initialSettings, initialTime }: {
           <>
             <div
               className="category-tabs"
-              role="tablist"
-              aria-label="Categorias"
+              role="group"
+              aria-label="Categorías de la carta"
             >
               {categories.map((category) => (
                 <button
                   key={category.id}
                   type="button"
+                  aria-pressed={category.slug === selectedCategory?.slug}
                   className={
                     category.slug === selectedCategory?.slug ? "active" : ""
                   }
@@ -364,6 +318,7 @@ export function MenuClient({ initialMenu, initialSettings, initialTime }: {
                             aria-disabled={!product.available}
                             tabIndex={product.available ? undefined : -1}
                             title="Configurar opciones"
+                            aria-label={`Configurar opciones de ${product.name}`}
                           >
                             <SlidersHorizontal aria-hidden="true" size={20} />
                           </Link>
@@ -374,6 +329,7 @@ export function MenuClient({ initialMenu, initialSettings, initialTime }: {
                             disabled={!product.available}
                             onClick={() => addItem(product)}
                             title="Anadir al carrito"
+                            aria-label={`Añadir ${product.name} al carrito`}
                           >
                             <Plus aria-hidden="true" size={20} />
                           </button>
@@ -465,20 +421,31 @@ type VisiblePromotion = {
   discountId?: string;
 };
 
-function FeaturedPromotionCarousel({
-  activeIndex,
-  promotions,
-  onPauseChange,
-  onSelect,
-}: {
-  activeIndex: number;
-  promotions: VisiblePromotion[];
-  onPauseChange: (paused: boolean) => void;
-  onSelect: (index: number) => void;
-}) {
-  const activePromotion =
-    promotions[Math.min(activeIndex, promotions.length - 1)] ?? promotions[0];
+function FeaturedPromotionCarousel({ promotions }: { promotions: VisiblePromotion[] }) {
+  const [index, onSelect] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(true);
+  const activeIndex = Math.min(index, promotions.length - 1);
+  const activePromotion = promotions[activeIndex];
   const showControls = promotions.length > 1;
+
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReducedMotion(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (!showControls || paused || focused || hovered || reducedMotion) return;
+    const timer = window.setInterval(() => {
+      onSelect(current => (current + 1) % promotions.length);
+    }, PROMOTION_ROTATION_MS);
+    return () => window.clearInterval(timer);
+  }, [showControls, promotions.length, paused, focused, hovered, reducedMotion]);
 
   function selectPrevious() {
     onSelect((activeIndex - 1 + promotions.length) % promotions.length);
@@ -488,32 +455,16 @@ function FeaturedPromotionCarousel({
     onSelect((activeIndex + 1) % promotions.length);
   }
 
-  function pause() {
-    onPauseChange(true);
-  }
-
-  function resume() {
-    onPauseChange(false);
-  }
-
-  function handleMouseOut(event: MouseEvent<HTMLElement>) {
-    const nextTarget = event.relatedTarget;
-    if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) {
-      return;
-    }
-
-    resume();
-  }
-
   return (
     <section
       className="featured-promotion-carousel"
       aria-label="Promociones activas"
-      onMouseEnter={pause}
-      onMouseLeave={resume}
-      onMouseOver={pause}
-      onMouseOut={handleMouseOut}
-      onTouchStart={pause}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+      }}
     >
       <div className="featured-promotion-header">
         <div>
@@ -522,13 +473,20 @@ function FeaturedPromotionCarousel({
         </div>
         <p>Revisa los dias validos antes de pedir.</p>
       </div>
-      <FeaturedPromotion key={activePromotion.id} promotion={activePromotion} />
+      {showControls && !reducedMotion && (
+        <button type="button" className="button secondary" onClick={() => setPaused(current => !current)}>
+          {paused ? "Reanudar rotación de promociones" : "Pausar rotación de promociones"}
+        </button>
+      )}
+      <div aria-live={focused || paused || reducedMotion ? "polite" : "off"}>
+        <FeaturedPromotion key={activePromotion.id} promotion={activePromotion} />
+      </div>
       {showControls && (
         <div className="featured-promotion-controls">
           <button
             className="icon-button carousel-arrow"
             type="button"
-            aria-label="Promocion anterior"
+            aria-label="Promoción anterior"
             onClick={selectPrevious}
             title="Promocion anterior"
           >
@@ -540,7 +498,7 @@ function FeaturedPromotionCarousel({
                 key={promotion.id}
                 type="button"
                 className={index === activeIndex ? "active" : ""}
-                aria-label={`Ver promocion ${index + 1}: ${promotion.title}`}
+                aria-label={`Ver promoción ${index + 1}: ${promotion.title}`}
                 aria-current={index === activeIndex ? "true" : undefined}
                 onClick={() => onSelect(index)}
                 title={promotion.title}
@@ -550,7 +508,7 @@ function FeaturedPromotionCarousel({
           <button
             className="icon-button carousel-arrow"
             type="button"
-            aria-label="Promocion siguiente"
+            aria-label="Promoción siguiente"
             onClick={selectNext}
             title="Promocion siguiente"
           >

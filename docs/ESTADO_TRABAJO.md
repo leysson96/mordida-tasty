@@ -1,7 +1,7 @@
 # Estado de trabajo
 
-Ultima edicion documental: 2026-12-19 18:39:53 +01:00 (Europe/Madrid).
-Motivo: publicacion de Portada-T3 y verificacion local de Portada-T4.
+Ultima edicion documental: 2026-12-19 22:39:37 +01:00 (Europe/Madrid).
+Motivo: registrar la implementacion y pruebas locales de Portada-T5.
 Norma obligatoria: [documentacion y trazabilidad](./NORMA_DOCUMENTACION.md).
 
 Actualizado: 2026-12-13. Este indice prevalece para el estado y el orden de
@@ -24,8 +24,17 @@ despliegue no registrada. A las 17:43 +01:00 el agente comprobo HTTP 200
 en portada y `/health`, sin pedidos de prueba ni acreditacion del SHA por HTTP.
 Portada-T3 aprobada por el usuario y publicada el 2026-12-19 a las 18:34:51
 +01:00: push y `git ls-remote --heads origin main` confirmaron `ba4db03`.
-Sin confirmacion de Render para T3. Portada-T4 probada en local sobre ese SHA;
-pendiente de revision visual, sin commit ni publicacion. Evidencia en la spec.
+Sin confirmacion de Render para T3. Portada-T4 verificada sobre esa base y
+commiteada como `c0e1ac0` a las 22:03:48 +01:00. Push y `git ls-remote`
+confirmaron el SHA en `origin/main` a las 22:03:52 +01:00 del 2026-12-19.
+El usuario comunica reinicio de Render (hora exacta no registrada). El agente
+verifico el 2026-12-19 a las 22:32:12 +01:00 que `/`, `/health` y
+`/settings/public` respondieron HTTP 200. El HTML inicial contenia nueve
+tarjetas y el titulo comercial activo; el nombre y la descripcion del JSON-LD
+Restaurant coincidieron con los ajustes publicos. Comportamiento de T4
+observado en produccion; el SHA desplegado no se verifico en Render.
+Portada-T5 probada en local sobre `c0e1ac0`, sin commit ni publicacion;
+pendiente de revision del usuario. Evidencia y limites en la spec.
 T7 se coordina con EST-12. Este registro no modifica las prioridades operativas.
 
 PRIORIDAD 2026-12-13 19:21:45 +01:00 (Europe/Madrid):
