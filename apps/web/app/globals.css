@@ -5938,16 +5938,39 @@ code {
     justify-items: stretch;
   }
 
+  body:has(> .cookie-banner) {
+    display: flex;
+    flex-direction: column;
+    reading-flow: flex-visual;
+  }
+
   .cookie-banner {
+    position: static;
+    order: -1;
     grid-template-columns: 1fr;
+    gap: 6px;
+    width: calc(100% - 16px);
+    margin: 8px auto;
+    padding: 10px;
+  }
+
+  .cookie-banner > svg {
+    display: none;
+  }
+
+  .cookie-banner p {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.4;
   }
 
   .cookie-actions {
-    justify-content: stretch;
+    gap: 6px;
   }
 
   .cookie-actions .button {
-    flex: 1 1 150px;
+    flex: 1 1 auto;
+    padding: 0 8px;
   }
 
   .cookie-dialog-actions .button {

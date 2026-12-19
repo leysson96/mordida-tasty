@@ -18,6 +18,45 @@ const deniedConsent = {
   ad_personalization: "denied",
 };
 
+for (const [width, height] of [[320, 568], [360, 740], [390, 844], [1440, 1000]]) {
+  test(`cookie notice leaves the home actions accessible at ${width}px`, async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== (width < 820 ? "mobile" : "desktop"));
+    await page.setViewportSize({ width, height });
+    await mockMordidaApi(page);
+    await clearStoredConsentOnFirstLoad(page);
+    await mockGoogleTag(page);
+    await page.goto("/");
+
+    const notice = page.getByRole("complementary", { name: "Preferencias de cookies" });
+    const menuLink = page.locator('main a[href="#menu"]').first();
+    await expect(notice).toBeInViewport();
+    await expect(page.locator(".product-card").first()).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`portada-${width}.png`) });
+    const panel = await notice.boundingBox();
+    expect(panel).not.toBeNull();
+    for (const link of [menuLink, ...["WhatsApp", "Instagram"].map(name =>
+      page.getByRole("main").getByRole("link", { name, exact: true }).first()
+    )]) {
+      const box = await link.boundingBox();
+      expect(box).not.toBeNull();
+      const overlaps = box!.x < panel!.x + panel!.width && panel!.x < box!.x + box!.width &&
+        box!.y < panel!.y + panel!.height && panel!.y < box!.y + box!.height;
+      expect(overlaps, `El aviso tapa ${await link.innerText()}`).toBe(false);
+    }
+
+    const configure = notice.getByRole("button", { name: "Configurar" });
+    await configure.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Preferencias de cookies" });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await menuLink.click();
+    await expect(page).toHaveURL(/#menu$/);
+    await expect(notice).toBeVisible();
+  });
+}
+
 test("starts denied before config and loads one public Google tag", async ({
   page,
 }) => {

@@ -1,7 +1,7 @@
 # Estado de trabajo
 
-Ultima edicion documental: 2026-12-13 20:07:23 +01:00 (Europe/Madrid).
-Motivo: CRM T7 integrado a main y publicado.
+Ultima edicion documental: 2026-12-19 13:54:47 +01:00 (Europe/Madrid).
+Motivo: registrar la verificacion local de Portada-T1.
 Norma obligatoria: [documentacion y trazabilidad](./NORMA_DOCUMENTACION.md).
 
 Actualizado: 2026-12-13. Este indice prevalece para el estado y el orden de
@@ -9,6 +9,11 @@ trabajo; los informes fechados conservan la evidencia historica, no son una
 autorizacion para publicar ni una garantia de estado actual de Render.
 
 ## Estado operativo y auditoria actual
+
+**Portada publica (2026-12-19 13:54:47 +01:00):** [plan de nueve tareas y evidencia de T1](../specs/estabilizacion-portada-publica.md).
+Portada-T1 verificada en local sobre `13b1f7c`, pendiente de revision visual
+del usuario, sin publicacion ni despliegue. Portada-T2 pendiente.
+T7 se coordina con EST-12. Este registro no modifica las prioridades operativas.
 
 PRIORIDAD 2026-12-13 19:21:45 +01:00 (Europe/Madrid):
 EST-06 desplegada en `f75eb57` (confirmado por usuario; agente comprobo rutas publicas HTTP 200).
