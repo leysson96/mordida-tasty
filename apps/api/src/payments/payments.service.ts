@@ -1303,6 +1303,11 @@ export class PaymentsService {
     stripeSessionId: string | null;
   }) {
     const serviceStatus = await this.settingsService.getServiceStatus();
+    if (serviceStatus.pause.paused) {
+      throw new BadRequestException(
+        serviceStatus.reason || "Pedidos pausados temporalmente.",
+      );
+    }
     if (serviceStatus.openNow || this.isWithinCheckoutGrace(order.createdAt)) {
       return;
     }

@@ -72,6 +72,7 @@ export default function CheckoutPage() {
   const [cartQuoteError, setCartQuoteError] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
+  const [summaryRevision, setSummaryRevision] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -82,12 +83,17 @@ export default function CheckoutPage() {
           setPublicSettings(settings);
         }
       })
-      .catch((requestError: Error) => setError(requestError.message));
+      .catch((requestError: Error) => {
+        if (active) {
+          setPublicSettings(undefined);
+          setError(requestError.message);
+        }
+      });
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [summaryRevision]);
 
   useEffect(() => {
     let active = true;
@@ -174,7 +180,7 @@ export default function CheckoutPage() {
     return () => {
       active = false;
     };
-  }, [items]);
+  }, [items, summaryRevision]);
 
   const pricedSubtotalCents = cartQuote?.subtotalCents ?? subtotalCents;
   const grossSubtotalCents = cartQuote?.grossSubtotalCents ?? subtotalCents;
@@ -197,9 +203,10 @@ export default function CheckoutPage() {
     }
 
     let active = true;
+    setQuoteLoading(true);
+    setDeliveryQuote(undefined);
+    setQuoteError(undefined);
     const timeout = window.setTimeout(() => {
-      setQuoteLoading(true);
-      setQuoteError(undefined);
       api<DeliveryQuote>(
         `/settings/delivery-quote?postalCode=${encodeURIComponent(
           cleanPostalCode,
@@ -234,7 +241,7 @@ export default function CheckoutPage() {
       active = false;
       window.clearTimeout(timeout);
     };
-  }, [deliveryMethod, postalCode, pricedSubtotalCents]);
+  }, [deliveryMethod, postalCode, pricedSubtotalCents, summaryRevision]);
 
   const hasDeliveryZones = (publicSettings?.deliveryZones.length ?? 0) > 0;
   const deliveryFeeCents =
@@ -244,11 +251,9 @@ export default function CheckoutPage() {
       : 0;
   const ordersClosed = publicSettings?.openNow === false;
   const ordersClosedReason =
-    publicSettings?.serviceStatus?.reason ??
-    "Los pedidos estan cerrados ahora mismo.";
+    publicSettings?.serviceStatus?.reason || "Los pedidos están cerrados ahora mismo.";
   const deliveryNeedsQuote =
     deliveryMethod === "DELIVERY" &&
-    hasDeliveryZones &&
     postalCode.trim().length >= 4 &&
     !deliveryQuote &&
     !quoteError;
@@ -323,12 +328,11 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (deliveryMethod === "DELIVERY" && !publicSettings) {
-      setError("No se pudo confirmar el coste de envio.");
+    if (!publicSettings || !cartQuote || loading) {
       return;
     }
 
-    if (deliveryMethod === "DELIVERY" && hasDeliveryZones) {
+    if (deliveryMethod === "DELIVERY") {
       if (postalCode.trim().length < 4) {
         setError("Introduce un codigo postal para calcular el envio.");
         return;
@@ -386,6 +390,23 @@ export default function CheckoutPage() {
     setLoading(true);
 
     try {
+      const currentSettings = await api<PublicSettings>("/settings/public");
+      setPublicSettings(currentSettings);
+      if (!currentSettings.openNow) {
+        setLoading(false);
+        return;
+      }
+
+      const currentQuote = await quoteCartItems(items);
+      setCartQuote(currentQuote);
+      if (currentQuote.subtotalCents !== cartQuote.subtotalCents ||
+          currentQuote.items.some((line, index) =>
+            line.lineTotalCents !== cartQuote.items[index]?.lineTotalCents)) {
+        setError("Los precios han cambiado. Revisa el resumen antes de confirmar.");
+        setLoading(false);
+        return;
+      }
+
       const order = await api<OrderSummary>("/orders", {
         method: "POST",
         idempotencyKey,
@@ -412,6 +433,7 @@ export default function CheckoutPage() {
                 }
               : undefined,
           items: cartItemsPayload(items),
+          expectedTotalCents: totalCents,
           acceptLegal: form.get("acceptLegal") === "on",
         }),
       });
@@ -693,7 +715,7 @@ export default function CheckoutPage() {
                       onChange={(event) => setPostalCode(event.target.value)}
                     />
                   </label>
-                  {hasDeliveryZones && (
+                  {deliveryMethod === "DELIVERY" && (
                     <div
                       className={`delivery-quote full-field ${
                         quoteError || deliveryQuote?.available === false
@@ -922,7 +944,7 @@ export default function CheckoutPage() {
             <span>Total</span>
             <strong>{formatMoney(totalCents)}</strong>
           </div>
-          {deliveryMethod === "DELIVERY" && hasDeliveryZones && (
+          {deliveryMethod === "DELIVERY" && (
             <p
               className={
                 deliveryBlocked ? "form-error" : "delivery-summary-note"
@@ -935,7 +957,17 @@ export default function CheckoutPage() {
                   : (quoteError ?? "Introduce codigo postal para calcular.")}
             </p>
           )}
-          {ordersClosed && <p className="form-error">{ordersClosedReason}</p>}
+          {ordersClosed && <p className="form-error" role="status">{ordersClosedReason} Conservamos tu carrito. No puedes confirmar ni pagar hasta la reapertura.</p>}
+          {(ordersClosed || error || cartQuoteError) && (
+            <button type="button" className="button secondary" onClick={() => {
+              setPublicSettings(undefined);
+              setCartQuote(undefined);
+              setError(undefined);
+              setSummaryRevision(revision => revision + 1);
+            }}>
+              Actualizar resumen
+            </button>
+          )}
           {cartQuoteLoading && (
             <p className="delivery-summary-note">Actualizando promociones...</p>
           )}
@@ -950,7 +982,7 @@ export default function CheckoutPage() {
               items.length === 0 ||
               Boolean(cartQuoteError) ||
               ordersClosed ||
-              (deliveryMethod === "DELIVERY" && !publicSettings) ||
+              !publicSettings || !cartQuote ||
               deliveryBlocked ||
               quoteLoading ||
               deliveryNeedsQuote ||

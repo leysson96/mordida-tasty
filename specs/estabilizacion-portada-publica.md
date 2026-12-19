@@ -1,10 +1,10 @@
 # Estabilización de la portada pública de Mordida Tasty
 
 - **Documentado:** 2026-12-18 09:57:27 +01:00 (Europe/Madrid).
-- **Última actualización:** 2026-12-19 13:54:47 +01:00 (Europe/Madrid).
+- **Última actualización:** 2026-12-19 15:34:46 +01:00 (Europe/Madrid).
 - **Auditoría/verificación realizada:** auditoría de portada del 2026-12-17, hora exacta de inicio y fin no registrada. El 2026-12-18 se contrastaron la base Git y las versiones de npm (ver registro). No se repitió la auditoría ni se ejecutaron pruebas funcionales al redactar este plan.
 - **Base revisada:** `fix/crm-t7-integracion`, `13b1f7ce99c437bd16eb22358d331ecc775442fe`, coincidente con `origin/main` en la consulta. El worktree `/.worktrees/estabilizacion-ec752fa` del repositorio contiene capturas e informes locales previos que se deben preservar.
-- **Estado:** T1 implementada y verificada en local; T2–T9 pendientes. Sin publicación ni despliegue de T1.
+- **Estado:** T1 publicada en `e9c6115`, despliegue confirmado por el usuario (hora no registrada). T2 verificada en local sobre ese SHA en la rama de integración, sin commit ni despliegue. T3–T9 pendientes.
 - **Alcance:** portada `/`, navegación pública relacionada y recorrido carta → carrito → checkout. Preparación técnica y de pruebas; sin cambios de código ni de dependencias en esta fase.
 
 ## Contexto
@@ -100,6 +100,8 @@ El entorno observado usa Node `22.19.0` y npm `10.9.3`. Las versiones consultada
 - **Hacer:** distinguir abierto, cerrado por horario y pausa; durante pausa mostrar «Ver la carta», conservar el carrito y explicar el bloqueo. Revisar la validación autoritativa en la API antes de crear pedidos o iniciar pagos; reutilizarla y corregir cualquier entrada sin cobertura. Al reabrir, validar condiciones vigentes antes de una nueva confirmación expresa.
 - **Archivos previstos:** `apps/web/components/menu-client.tsx`, `apps/web/app/checkout/page.tsx`, pruebas E2E del recorrido; solo tocar la validación de API y sus pruebas si se confirma una brecha.
 - **Verify:** recorrido E2E abierto, cerrado y pausado; entrada directa a checkout; pausa después de abrirlo; reapertura con cambios de precio o disponibilidad. Confirmar que no se crea un pedido ni se inicia un pago durante la pausa, incluyendo una prueba de integración de la API. Cobros de prueba, si son necesarios, solo en Stripe Sandbox.
+- **Verificación local del 2026-12-19 entre 15:24:19 y 15:34:46 +01:00 (Europe/Madrid):** lint y compilación API/web correctos; 396/396 pruebas API. Integración de los servicios reales con PostgreSQL 16.16 temporal: `node scripts/verify-postgres-native.mjs --service-pause` después de compilar la API. Se rechazaron pedidos en efectivo y tarjeta, inicio de pago de pedido reciente y total desactualizado. 16/16 ejecuciones E2E finales: cuatro recorridos, escritorio/móvil, dos repeticiones, Playwright 1.66.1, Stripe simulado. La primera corrida con esa versión detectó un timeout al confirmar envío en efectivo; se ajustó el bloqueo mientras se calcula el reparto. Capturas locales en `%TEMP%\opencode\portada-t2-20261219\final`.
+- **Entrega:** al publicar, desplegar primero la API que acepta el nuevo campo opcional `expectedTotalCents` y después la web que lo envía; no hay migración ni cambios de dependencias. Para revertir, orden inverso. La pausa bloquea el inicio de pagos desde la aplicación; no revoca sesiones externas ya emitidas por Stripe antes de la pausa.
 
 ### T3: Carta y ajustes recuperables por separado
 

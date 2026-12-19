@@ -105,6 +105,11 @@ export class CreateOrderDto {
   cashTenderedCents?: number;
 
   @IsOptional()
+  @IsInt()
+  @Min(0)
+  expectedTotalCents?: number;
+
+  @IsOptional()
   @IsBoolean()
   useLoyaltyReward?: boolean;
 

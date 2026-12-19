@@ -7,6 +7,9 @@ const now = "2026-09-11T12:00:00.000Z";
 const heroImage = "/images/menu/mordida-smash.png";
 
 export interface ApiMockState {
+  service: "open" | "paused" | "closed";
+  productUnavailable: boolean;
+  quoteDiscountActive: boolean;
   checkoutRequests: number;
   createdOrders: number;
   trackingRequests: number;
@@ -40,6 +43,9 @@ export async function mockMordidaApi(
   options: MockMordidaOptions = {},
 ): Promise<ApiMockState> {
   const state: ApiMockState = {
+    service: "open",
+    productUnavailable: false,
+    quoteDiscountActive: resolvePromotionScenario(options.promotions) === "active",
     checkoutRequests: 0,
     createdOrders: 0,
     trackingRequests: 0,
@@ -85,7 +91,17 @@ export async function mockMordidaApi(
     }
 
     if (method === "GET" && pathname === "/settings/public") {
-      const settings = publicSettingsFixtureForScenario(promotionScenario);
+      const base = publicSettingsFixtureForScenario(promotionScenario);
+      const paused = state.service === "paused";
+      const settings = state.service === "open" ? base : {
+        ...base,
+        openNow: false,
+        serviceStatus: {
+          openNow: false,
+          reason: paused ? "Pausa de cocina." : "Fuera de horario de pedidos.",
+          pause: { paused, reason: paused ? "Pausa de cocina." : "" },
+        },
+      };
       await json(route, options.imageUrl ? {
         ...settings, siteContent: { ...settings.siteContent, heroImage: options.imageUrl,
           brandSquareLogoUrl: options.imageUrl },
@@ -145,7 +161,11 @@ export async function mockMordidaApi(
     }
 
     if (method === "POST" && pathname === "/orders/quote") {
-      await json(route, quoteFromRequest(route, promotionScenario === "active"));
+      if (state.productUnavailable) {
+        await json(route, { message: "Producto no disponible." }, 400);
+        return;
+      }
+      await json(route, quoteFromRequest(route, state.quoteDiscountActive));
       return;
     }
 

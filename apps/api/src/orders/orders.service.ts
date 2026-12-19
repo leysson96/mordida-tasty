@@ -295,6 +295,11 @@ export class OrdersService {
             0,
             subtotalCents + deliveryFeeCents - discountCents,
           );
+          if (dto.expectedTotalCents !== undefined && dto.expectedTotalCents !== totalCents) {
+            throw new BadRequestException(
+              "El total ha cambiado. Actualiza el resumen y revisa el pedido antes de confirmar.",
+            );
+          }
           const taxCents = this.includedTaxCents(totalCents, taxRate);
           const cashTenderedCents =
             paymentMethod === OrderPaymentMethod.CASH &&

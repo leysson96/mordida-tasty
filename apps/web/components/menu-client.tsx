@@ -52,9 +52,11 @@ export function MenuClient() {
   const { addItem } = useCart();
   const siteContent = { ...brandConfig, ...publicSettings?.siteContent };
   const serviceReason = publicSettings?.serviceStatus?.reason;
+  const paused = publicSettings?.serviceStatus?.pause.paused;
   const whatsappUrl = buildWhatsAppUrl(
     siteContent.whatsappPhone,
     siteContent.name,
+    publicSettings?.openNow === true,
   );
   const businessAddress = fullBusinessAddress(siteContent);
   const directionsUrl = buildDirectionsUrl(siteContent, businessAddress);
@@ -171,7 +173,7 @@ export function MenuClient() {
           <div className="hero-actions">
             <a href="#menu" className="button primary">
               <ShoppingBag aria-hidden="true" size={18} />
-              Pedir ahora
+              {publicSettings?.openNow ? "Pedir ahora" : "Ver la carta"}
             </a>
             <Link
               href={`/producto/${siteContent.featuredProductSlug}`}
@@ -213,11 +215,14 @@ export function MenuClient() {
                 Servicio
               </dt>
               <dd>
-                {publicSettings?.openNow === false
-                  ? "Cerrado ahora"
-                  : "Abierto ahora"}
-                {publicSettings?.openNow === false && serviceReason && (
-                  <small>{serviceReason}</small>
+                {!publicSettings ? "Estado sin confirmar" : paused ? "Pedidos en pausa" :
+                  publicSettings.openNow ? "Abierto ahora" : "Cerrado ahora"}
+                {publicSettings?.openNow === false && (
+                  <small>{serviceReason} Puedes preparar tu carrito, pero no confirmar ni pagar.</small>
+                )}
+                {!paused && publicSettings?.serviceStatus?.activeClosure && (
+                  <small>Fin previsto del cierre: {new Date(publicSettings.serviceStatus.activeClosure.endsAt)
+                    .toLocaleString("es-ES", { timeZone: "Europe/Madrid", dateStyle: "short", timeStyle: "short" })} (hora peninsular).</small>
                 )}
               </dd>
             </div>
@@ -251,7 +256,8 @@ export function MenuClient() {
         {visiblePromotions.length > 0 && (
           <FeaturedPromotionCarousel
             activeIndex={promotionIndex}
-            promotions={visiblePromotions}
+            promotions={publicSettings?.openNow ? visiblePromotions :
+              visiblePromotions.map(promotion => ({ ...promotion, ctaLabel: "Ver producto" }))}
             onPauseChange={setPromotionPaused}
             onSelect={setPromotionIndex}
           />
@@ -833,14 +839,14 @@ function dateInTimezone(date: Date, timezone: string) {
   return `${year}-${month}-${day}`;
 }
 
-function buildWhatsAppUrl(phone: string | undefined, businessName: string) {
+function buildWhatsAppUrl(phone: string | undefined, businessName: string, open: boolean) {
   const digits = (phone ?? "").replace(/\D/g, "");
   if (!digits) {
     return undefined;
   }
 
   const text = encodeURIComponent(
-    `Hola ${businessName}, quiero hacer un pedido.`,
+    open ? `Hola ${businessName}, quiero hacer un pedido.` : `Hola ${businessName}, tengo una consulta.`,
   );
   return `https://wa.me/${digits}?text=${text}`;
 }

@@ -174,6 +174,9 @@ async function verify() {
       ) > 0,
     );
     assert.equal(psql('SELECT count(*) FROM "Order"'), "0");
+    if (process.argv.includes("--service-pause")) {
+      console.log(run(process.execPath, [join(repo, "scripts/verify-service-pause.cjs")], env, work));
+    }
     if (process.argv.includes("--crm")) {
       console.log(
         run(

@@ -1,7 +1,7 @@
 # Estado de trabajo
 
-Ultima edicion documental: 2026-12-19 13:54:47 +01:00 (Europe/Madrid).
-Motivo: registrar la verificacion local de Portada-T1.
+Ultima edicion documental: 2026-12-19 15:34:46 +01:00 (Europe/Madrid).
+Motivo: confirmacion de despliegue de Portada-T1 por el usuario y verificacion local de Portada-T2.
 Norma obligatoria: [documentacion y trazabilidad](./NORMA_DOCUMENTACION.md).
 
 Actualizado: 2026-12-13. Este indice prevalece para el estado y el orden de
@@ -10,9 +10,15 @@ autorizacion para publicar ni una garantia de estado actual de Render.
 
 ## Estado operativo y auditoria actual
 
-**Portada publica (2026-12-19 13:54:47 +01:00):** [plan de nueve tareas y evidencia de T1](../specs/estabilizacion-portada-publica.md).
-Portada-T1 verificada en local sobre `13b1f7c`, pendiente de revision visual
-del usuario, sin publicacion ni despliegue. Portada-T2 pendiente.
+**Portada publica:** [plan de nueve tareas y evidencia de T1](../specs/estabilizacion-portada-publica.md).
+Portada-T1 publicada el 2026-12-19 15:07:29 +01:00 (Europe/Madrid):
+push y `git ls-remote --heads origin main` confirmaron `e9c6115`.
+Verificacion publica 15:07:40 +01:00: `/` y su CSS devolvieron HTTP 200,
+sin detectar la regla nueva en esa respuesta. A las 15:07:56 +01:00,
+GitHub no mostraba estados ni despliegues para el SHA. Posteriormente el usuario
+confirmo el despliegue en Render (hora de despliegue no registrada).
+Portada-T2 implementada y probada localmente sobre `e9c6115`, sin commit ni
+publicacion; pendiente de revision visual del usuario. Evidencia en la spec.
 T7 se coordina con EST-12. Este registro no modifica las prioridades operativas.
 
 PRIORIDAD 2026-12-13 19:21:45 +01:00 (Europe/Madrid):

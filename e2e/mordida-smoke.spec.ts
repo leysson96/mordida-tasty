@@ -50,6 +50,54 @@ test("customer registration and login flow works", async ({ page }, testInfo) =>
   await capture(page, testInfo, "customer-account");
 });
 
+test("manual pause keeps the cart usable and requires a fresh confirmation after reopening", async ({ page }, testInfo) => {
+  const state = await mockMordidaApi(page);
+  state.service = "paused";
+  await page.goto("/");
+  await expect(page.getByText("Pedidos en pausa", { exact: false }).first()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("portada-en-pausa.png") });
+  await page.getByRole("link", { name: "Ver la carta" }).click();
+  await openCheckoutWithCart(page);
+  await page.goto("/checkout");
+  const pay = page.getByRole("button", { name: "Pagar", exact: true });
+  await expect(pay).toBeDisabled();
+  await expect(page.getByRole("status").filter({ hasText: "Pausa de cocina" })).toBeVisible();
+  await capture(page, testInfo, "checkout-en-pausa");
+  state.service = "open";
+  state.productUnavailable = true;
+  await page.getByRole("button", { name: "Actualizar resumen" }).click();
+  await expect(page.getByText("Producto no disponible.")).toBeVisible();
+  await expect(pay).toBeDisabled();
+  state.productUnavailable = false;
+  await page.getByRole("button", { name: "Actualizar resumen" }).click();
+  await expect(pay).toBeEnabled();
+  expect(state.createdOrders).toBe(0);
+  expect(state.checkoutRequests).toBe(0);
+  await page.getByLabel(/Acepto la/i).check();
+  state.quoteDiscountActive = true;
+  await pay.click();
+  await expect(page.getByText("Los precios han cambiado.", { exact: false })).toBeVisible();
+  expect(state.createdOrders).toBe(0);
+  expect(state.checkoutRequests).toBe(0);
+  state.service = "paused";
+  await pay.click();
+  await expect(pay).toBeDisabled();
+  await expect(page.getByText("1 x Mordida Smash")).toBeVisible();
+  expect(state.createdOrders).toBe(0);
+  expect(state.checkoutRequests).toBe(0);
+});
+
+test("scheduled closure is distinguished from a manual pause", async ({ page }) => {
+  const state = await mockMordidaApi(page);
+  state.service = "closed";
+  await openCheckoutWithCart(page);
+  await expect(page.getByRole("status").filter({ hasText: "Fuera de horario" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pagar", exact: true })).toBeDisabled();
+  await page.goto("/");
+  await expect(page.getByText("Cerrado ahora", { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ver la carta" })).toBeVisible();
+});
+
 test("cash delivery checkout opens tracking", async ({ page }, testInfo) => {
   test.slow();
   const apiState = await mockMordidaApi(page);
