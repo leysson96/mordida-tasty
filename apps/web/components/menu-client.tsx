@@ -422,7 +422,7 @@ type VisiblePromotion = {
 };
 
 function FeaturedPromotionCarousel({ promotions }: { promotions: VisiblePromotion[] }) {
-  const [index, onSelect] = useState(0);
+  const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -442,10 +442,15 @@ function FeaturedPromotionCarousel({ promotions }: { promotions: VisiblePromotio
   useEffect(() => {
     if (!showControls || paused || focused || hovered || reducedMotion) return;
     const timer = window.setInterval(() => {
-      onSelect(current => (current + 1) % promotions.length);
+      setIndex(current => (current + 1) % promotions.length);
     }, PROMOTION_ROTATION_MS);
     return () => window.clearInterval(timer);
   }, [showControls, promotions.length, paused, focused, hovered, reducedMotion]);
+
+  function onSelect(nextIndex: number) {
+    setPaused(true);
+    setIndex(nextIndex);
+  }
 
   function selectPrevious() {
     onSelect((activeIndex - 1 + promotions.length) % promotions.length);
@@ -473,11 +478,6 @@ function FeaturedPromotionCarousel({ promotions }: { promotions: VisiblePromotio
         </div>
         <p>Revisa los dias validos antes de pedir.</p>
       </div>
-      {showControls && !reducedMotion && (
-        <button type="button" className="button secondary" onClick={() => setPaused(current => !current)}>
-          {paused ? "Reanudar rotación de promociones" : "Pausar rotación de promociones"}
-        </button>
-      )}
       <div aria-live={focused || paused || reducedMotion ? "polite" : "off"}>
         <FeaturedPromotion key={activePromotion.id} promotion={activePromotion} />
       </div>

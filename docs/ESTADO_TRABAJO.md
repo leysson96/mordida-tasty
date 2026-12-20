@@ -1,7 +1,7 @@
 # Estado de trabajo
 
-Ultima edicion documental: 2026-12-19 22:39:37 +01:00 (Europe/Madrid).
-Motivo: registrar la implementacion y pruebas locales de Portada-T5.
+Ultima edicion documental: 2026-12-20 11:35:04 +01:00 (Europe/Madrid).
+Motivo: ajuste visual de Portada-T5 solicitado tras revisar la portada.
 Norma obligatoria: [documentacion y trazabilidad](./NORMA_DOCUMENTACION.md).
 
 Actualizado: 2026-12-13. Este indice prevalece para el estado y el orden de
@@ -33,9 +33,15 @@ verifico el 2026-12-19 a las 22:32:12 +01:00 que `/`, `/health` y
 tarjetas y el titulo comercial activo; el nombre y la descripcion del JSON-LD
 Restaurant coincidieron con los ajustes publicos. Comportamiento de T4
 observado en produccion; el SHA desplegado no se verifico en Render.
-Portada-T5 probada en local sobre `c0e1ac0`, sin commit ni publicacion;
-pendiente de revision del usuario. Evidencia y limites en la spec.
+Portada-T5 verificada sobre `c0e1ac0`, commit `a0578e5` del 2026-12-19
+22:43:48 +01:00. Push y `git ls-remote --heads origin main` confirmados a las
+22:43:52 +01:00. Render pendiente de confirmacion, solo web. Pruebas en la spec.
 T7 se coordina con EST-12. Este registro no modifica las prioridades operativas.
+Correccion local sobre `a0578e5`: retirar el boton de pausa/reanudacion que
+aparecia bajo «Promos activas». La seleccion manual con flechas o indicadores
+detiene la rotacion. Sustituye la decision visual anterior de T5. Verificacion
+2026-12-20 11:33:51–11:35:04 +01:00: lint, build web y 14 E2E de carta y
+promociones correctos. Sin commit ni publicacion del ajuste.
 
 PRIORIDAD 2026-12-13 19:21:45 +01:00 (Europe/Madrid):
 EST-06 desplegada en `f75eb57` (confirmado por usuario; agente comprobo rutas publicas HTTP 200).
