@@ -5684,7 +5684,7 @@ code {
   }
 
   .sales-hero {
-    min-height: min(680px, calc(100svh - var(--header-height) + 96px));
+    min-height: 0;
   }
 
   .sales-hero-image {
@@ -5705,9 +5705,8 @@ code {
 
   .sales-hero-content {
     align-content: end;
-    gap: 18px;
-    padding-top: 130px;
-    padding-bottom: 28px;
+    gap: 12px;
+    padding-block: 36px 20px;
   }
 
   .sales-hero-content h1 {
@@ -6096,8 +6095,8 @@ code {
   }
 
   .hero-service div {
-    min-height: 76px;
-    padding: 11px 10px;
+    min-height: 0;
+    padding: 8px 10px;
   }
 
   .hero-service dt {
@@ -6224,12 +6223,14 @@ code {
   }
 
   .product-photo {
-    min-height: 260px;
+    min-height: 0;
+    height: clamp(148px, 46vw, 220px);
   }
 
   .product-copy {
     min-height: 0;
-    padding: 20px;
+    gap: 12px;
+    padding: 16px;
   }
 
   .page-title-row,
