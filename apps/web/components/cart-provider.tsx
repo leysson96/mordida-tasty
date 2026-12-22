@@ -31,23 +31,44 @@ const storageKey = "mordida_cart";
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
-  const [storageReady, setStorageReady] = useState(false);
+  const [storage, setStorage] = useState<"loading" | "ready" | "unreadable">("loading");
+  const [writeFailed, setWriteFailed] = useState(false);
 
   useEffect(() => {
-    const stored = window.localStorage.getItem(storageKey);
-    if (stored) {
-      setItems((JSON.parse(stored) as CartItem[]).map(normalizeCartItem));
+    let stored: string | null;
+    try {
+      stored = window.localStorage.getItem(storageKey);
+    } catch {
+      // Do not overwrite a saved cart we could not read.
+      setStorage("unreadable");
+      return;
     }
-    setStorageReady(true);
+    if (stored) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(stored);
+      } catch {
+        parsed = [];
+      }
+      if (Array.isArray(parsed)) {
+        setItems(parsed.filter(isStoredCartItem).map(normalizeCartItem));
+      }
+    }
+    setStorage("ready");
   }, []);
 
   useEffect(() => {
-    if (!storageReady) {
+    if (storage !== "ready") {
       return;
     }
 
-    window.localStorage.setItem(storageKey, JSON.stringify(items));
-  }, [items, storageReady]);
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(items));
+      setWriteFailed(false);
+    } catch {
+      setWriteFailed(true);
+    }
+  }, [items, storage]);
 
   const addItem = useCallback(
     (
@@ -140,10 +161,50 @@ export function CartProvider({ children }: { children: ReactNode }) {
     };
   }, [addItem, clear, items, removeItem, updateQuantity]);
 
-  return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
+  return (
+    <CartContext.Provider value={value}>
+      {(storage === "unreadable" || writeFailed) && (
+        <p role="status" className="notice">
+          No se puede guardar el carrito. Puedes seguir comprando en esta pestaña,
+          pero podrías perder los cambios al recargarla.
+        </p>
+      )}
+      {children}
+    </CartContext.Provider>
+  );
 }
 
-function normalizeCartItem(item: CartItem) {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isCents(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isStoredOption(value: unknown): value is CartItemOption {
+  return isRecord(value) && typeof value.groupId === "string" &&
+    typeof value.choiceId === "string" && typeof value.groupName === "string" &&
+    typeof value.choiceName === "string" && isCents(value.priceCents);
+}
+
+type StoredCartItem = Omit<CartItem, "id" | "options"> &
+  Partial<Pick<CartItem, "id" | "options">>;
+
+function isStoredCartItem(value: unknown): value is StoredCartItem {
+  return isRecord(value) &&
+    typeof value.productId === "string" && value.productId.length > 0 &&
+    typeof value.name === "string" && typeof value.slug === "string" &&
+    isCents(value.priceCents) && isCents(value.quantity) && value.quantity > 0 &&
+    (value.id == null || typeof value.id === "string") &&
+    (value.imageUrl == null || typeof value.imageUrl === "string") &&
+    (value.options == null || (Array.isArray(value.options) && value.options.every(isStoredOption))) &&
+    (value.originalUnitPriceCents == null || isCents(value.originalUnitPriceCents)) &&
+    (value.promotionDiscountUnitCents == null || isCents(value.promotionDiscountUnitCents)) &&
+    (value.promotionDiscountName == null || typeof value.promotionDiscountName === "string");
+}
+
+function normalizeCartItem(item: StoredCartItem): CartItem {
   const options = sortCartOptions(item.options ?? []);
   const originalUnitPriceCents =
     item.originalUnitPriceCents && item.originalUnitPriceCents > 0

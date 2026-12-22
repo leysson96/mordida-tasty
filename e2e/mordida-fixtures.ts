@@ -26,7 +26,7 @@ interface CookieConsentFixture {
 
 interface MockMordidaOptions {
   imageUrl?: string;
-  cookieConsent?: "analytics" | "technical" | CookieConsentFixture;
+  cookieConsent?: "analytics" | "technical" | CookieConsentFixture | null;
   trackingPayment?: "paid" | "pendingThenPaid";
   promotions?:
     | boolean
@@ -55,6 +55,7 @@ export async function mockMordidaApi(
   const promotionScenario = resolvePromotionScenario(options.promotions);
 
   await page.addInitScript((cookieConsent) => {
+    if (cookieConsent === null) return;
     if (window.localStorage.getItem("mordida_cookie_consent") !== null) {
       return;
     }
@@ -64,7 +65,7 @@ export async function mockMordidaApi(
         ? cookieConsent
         : JSON.stringify(cookieConsent),
     );
-  }, options.cookieConsent ?? "technical");
+  }, options.cookieConsent === undefined ? "technical" : options.cookieConsent);
 
   await page.route("**/*", async (route) => {
     const request = route.request();

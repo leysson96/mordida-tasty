@@ -134,6 +134,25 @@ test("keeps every Google consent denied with necessary cookies only", async ({
   ).toHaveLength(0);
 });
 
+test("keeps consent in the tab when storage is denied and asks again on reload", async ({ page }) => {
+  await mockMordidaApi(page, { cookieConsent: null });
+  await mockGoogleTag(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      get() { throw new DOMException("Storage denied", "SecurityError"); },
+    });
+  });
+  await page.goto("/");
+  await expect.poll(() => latestConsentUpdate(page)).toEqual(deniedConsent);
+  await page.getByRole("button", { name: "Aceptar cookies" }).click();
+  await expect.poll(() => latestConsentUpdate(page)).toMatchObject({ analytics_storage: "granted" });
+  await page.getByRole("button", { name: "Configurar cookies" }).click();
+  await expect(page.getByRole("switch", { name: /Anal/ })).toBeChecked();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Solo necesarias" })).toBeVisible();
+  await expect.poll(() => latestConsentUpdate(page)).toEqual(deniedConsent);
+});
+
 test("accepts all cookie categories and persists them after reload", async ({
   page,
 }) => {

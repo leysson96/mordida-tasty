@@ -74,12 +74,13 @@ export function TrackingClient({
         setOrder(data);
         setError(undefined);
         sendGooglePurchase(data);
-        if (
-          window.sessionStorage.getItem(pendingCheckoutStorageKey) ===
-          data.orderNumber
-        ) {
-          clear();
-          window.sessionStorage.removeItem(pendingCheckoutStorageKey);
+        try {
+          if (window.sessionStorage.getItem(pendingCheckoutStorageKey) === data.orderNumber) {
+            window.sessionStorage.removeItem(pendingCheckoutStorageKey);
+            clear();
+          }
+        } catch {
+          // Tracking does not depend on being able to identify a local cart.
         }
       },
       10_000,

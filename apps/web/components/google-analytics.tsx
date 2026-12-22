@@ -5,9 +5,9 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
   cookieConsentChangedEvent,
-  cookieConsentStorageKey,
+  readCookiePreference,
   deniedGoogleConsentState,
-  storedCookieConsentToGoogleState,
+  cookieConsentToGoogleState,
   type GoogleConsentState,
 } from "../lib/cookie-consent";
 
@@ -72,11 +72,7 @@ export function GoogleAnalytics() {
 
     function refreshConsent() {
       ensureConsentDefaults();
-      setConsentState(
-        storedCookieConsentToGoogleState(
-          window.localStorage.getItem(cookieConsentStorageKey),
-        ),
-      );
+      setConsentState(cookieConsentToGoogleState(readCookiePreference()));
     }
 
     refreshConsent();

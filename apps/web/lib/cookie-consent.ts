@@ -1,6 +1,29 @@
 export const cookieConsentStorageKey = "mordida_cookie_consent";
 export const cookieConsentChangedEvent = "mordida_cookie_consent_changed";
 
+// Used only by the browser when the current choice cannot be saved.
+let tabPreference: CookieConsentPreference | null = null;
+
+export function readCookiePreference() {
+  if (tabPreference) return tabPreference;
+  try {
+    return parseCookieConsent(window.localStorage.getItem(cookieConsentStorageKey));
+  } catch {
+    return null;
+  }
+}
+
+export function saveCookiePreference(preference: CookieConsentPreference) {
+  const value = serializeCookieConsent(preference);
+  try {
+    window.localStorage.setItem(cookieConsentStorageKey, value);
+    tabPreference = null;
+  } catch {
+    tabPreference = preference;
+  }
+  window.dispatchEvent(new Event(cookieConsentChangedEvent));
+}
+
 export type CookieConsent = "technical" | "analytics";
 export type GoogleConsentValue = "denied" | "granted";
 

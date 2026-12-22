@@ -465,10 +465,14 @@ export default function CheckoutPage() {
         },
       );
 
-      window.sessionStorage.setItem(
-        "mordida_pending_checkout_order",
-        checkout.orderNumber,
-      );
+      try {
+        window.sessionStorage.setItem(
+          "mordida_pending_checkout_order",
+          checkout.orderNumber,
+        );
+      } catch {
+        // The reference is optional; the payment session already exists.
+      }
       window.location.href = checkout.checkoutUrl;
     } catch (requestError) {
       setError(

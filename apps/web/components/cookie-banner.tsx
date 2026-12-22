@@ -7,11 +7,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  cookieConsentChangedEvent,
-  cookieConsentStorageKey,
   createCookieConsentPreference,
-  parseCookieConsent,
-  serializeCookieConsent,
+  readCookiePreference,
+  saveCookiePreference,
   type CookieConsentPreference,
 } from "../lib/cookie-consent";
 
@@ -29,9 +27,7 @@ export function CookieBanner() {
   const isAdminRoute = pathname?.startsWith("/admin") ?? false;
 
   useEffect(() => {
-    const storedPreference = parseCookieConsent(
-      window.localStorage.getItem(cookieConsentStorageKey),
-    );
+    const storedPreference = readCookiePreference();
     setPreference(storedPreference ?? necessaryCookiesOnly);
     setVisible(storedPreference === null);
     setInitialized(true);
@@ -39,9 +35,7 @@ export function CookieBanner() {
 
   useEffect(() => {
     function openPreferences() {
-      const storedPreference = parseCookieConsent(
-        window.localStorage.getItem(cookieConsentStorageKey),
-      );
+      const storedPreference = readCookiePreference();
       setPreference(storedPreference ?? necessaryCookiesOnly);
       setPreferencesOpen(true);
     }
@@ -53,20 +47,14 @@ export function CookieBanner() {
   }, []);
 
   function saveConsent(nextPreference: CookieConsentPreference) {
-    window.localStorage.setItem(
-      cookieConsentStorageKey,
-      serializeCookieConsent(nextPreference),
-    );
-    window.dispatchEvent(new Event(cookieConsentChangedEvent));
+    saveCookiePreference(nextPreference);
     setPreference(nextPreference);
     setVisible(false);
     setPreferencesOpen(false);
   }
 
   function openPreferences() {
-    const storedPreference = parseCookieConsent(
-      window.localStorage.getItem(cookieConsentStorageKey),
-    );
+    const storedPreference = readCookiePreference();
     setPreference(storedPreference ?? necessaryCookiesOnly);
     setPreferencesOpen(true);
   }
