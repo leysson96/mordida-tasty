@@ -1,4 +1,4 @@
-import { INestApplication } from "@nestjs/common";
+import { INestApplication, ValidationPipe } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { JwtService } from "@nestjs/jwt";
 import {
@@ -124,6 +124,9 @@ describe("Admin authorization E2E", () => {
   };
 
   const settingsService = {
+    getLegalDraft: jest.fn(),
+    saveLegalDraft: jest.fn(),
+    publishLegalDraft: jest.fn(),
     getTaxRate: jest.fn(),
     getOpeningHours: jest.fn(),
     getDeliveryFeeCents: jest.fn(),
@@ -239,6 +242,7 @@ describe("Admin authorization E2E", () => {
     }).compile();
 
     app = moduleRef.createNestApplication();
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
     await app.init();
   });
 
@@ -249,6 +253,49 @@ describe("Admin authorization E2E", () => {
   function bearer(token: string) {
     return `Bearer ${token}`;
   }
+
+  it("restricts both legal draft routes to administrators with 2FA", async () => {
+    const path = "/admin/settings/legal-draft";
+    for (const method of ["get", "put"] as const) {
+      await request(app.getHttpServer())[method](path).expect(401);
+      for (const token of ["client-token", "kitchen-token", "admin-without-2fa-token"]) {
+        await request(app.getHttpServer())[method](path).set("Authorization", bearer(token)).expect(403);
+      }
+    }
+    expect(settingsService.getLegalDraft).not.toHaveBeenCalled();
+    expect(settingsService.saveLegalDraft).not.toHaveBeenCalled();
+  });
+
+  it("publishes only the reviewed revision with explicit administrator approval", async () => {
+    const path = "/admin/settings/legal-publication";
+    const body = { revision: 1, approved: true };
+    const put = () => request(app.getHttpServer()).put(path);
+    await put().send(body).expect(401);
+    for (const token of ["client-token", "kitchen-token", "admin-without-2fa-token"]) {
+      await put().set("Authorization", bearer(token)).send(body).expect(403);
+    }
+    const auth = bearer("admin-token");
+    for (const invalid of [{ revision: 1 }, { revision: 0, approved: true }, { revision: 1, approved: false }]) {
+      await put().set("Authorization", auth).send(invalid).expect(400);
+    }
+    expect(settingsService.publishLegalDraft).not.toHaveBeenCalled();
+    await put().set("Authorization", auth).send(body).expect(200);
+    expect(settingsService.publishLegalDraft).toHaveBeenCalledWith(1, "admin-1");
+  });
+
+  it("allows incomplete draft text but requires the full typed snapshot and revision", async () => {
+    const path = "/admin/settings/legal-draft";
+    const auth = bearer("admin-token");
+    const draft = { revision: 0, legalName: "Prueba", taxId: "", fiscalAddress: "",
+      contactEmail: "", registryDetails: "", privacy: "", terms: "", legalNotice: "" };
+    settingsService.getLegalDraft.mockResolvedValue(draft);
+    await request(app.getHttpServer()).get(path).set("Authorization", auth).expect(200, draft);
+    await request(app.getHttpServer()).put(path).set("Authorization", auth).send({ revision: 0 }).expect(400);
+    await request(app.getHttpServer()).put(path).set("Authorization", auth).send({ ...draft, revision: -1 }).expect(400);
+    expect(settingsService.saveLegalDraft).not.toHaveBeenCalled();
+    settingsService.saveLegalDraft.mockResolvedValue({ ...draft, revision: 1 });
+    await request(app.getHttpServer()).put(path).set("Authorization", auth).send(draft).expect(200, { ...draft, revision: 1 });
+  });
 
   it("returns 401 when an admin route is called without a session", async () => {
     await request(app.getHttpServer()).get("/admin/products").expect(401);

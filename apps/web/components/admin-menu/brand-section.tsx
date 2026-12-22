@@ -7,6 +7,7 @@ import {
   type FormEvent,
 } from "react";
 import Image from "../site-image";
+import Link from "next/link";
 import { ImagePlus, Save } from "lucide-react";
 import type { AdminProduct, SiteContent } from "../../lib/types";
 
@@ -27,6 +28,7 @@ export function BrandSection({
         <div>
           <p className="eyebrow">Inicio</p>
           <h2>Portada y marca</h2>
+          <Link className="text-link" href="/admin/menu/informacion-legal">Información legal</Link>
         </div>
         <ImagePlus aria-hidden="true" size={26} />
       </div>

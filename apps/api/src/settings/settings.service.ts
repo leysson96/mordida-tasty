@@ -1,9 +1,14 @@
-import { BadRequestException, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { isEmail } from "class-validator";
 import { Prisma } from "@prisma/client";
 import { ConfigService } from "@nestjs/config";
 import { normalizeRequiredImageUrl } from "../common/image-url";
 import { AppEnv } from "../config/env";
 import { PrismaService } from "../prisma/prisma.service";
+import { SaveLegalDraftDto } from "./legal-draft.dto";
+
+const legalDraftKey = "legal_content_draft";
+const publishedLegalKey = "legal_content_published";
 
 export interface TimeRange {
   open: string;
@@ -137,6 +142,91 @@ export class SettingsService {
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService<AppEnv, true>,
   ) {}
+
+  async getLegalDraft() {
+    const stored = await this.prisma.setting.findUnique({ where: { key: legalDraftKey } });
+    return stored?.value ?? {
+      revision: 0, legalName: "", taxId: "", fiscalAddress: "", contactEmail: "",
+      registryDetails: "", privacy: "", terms: "", legalNotice: "",
+    };
+  }
+
+  async saveLegalDraft(input: SaveLegalDraftDto) {
+    const value = { ...input, revision: input.revision + 1 };
+    const result = input.revision === 0
+      ? await this.prisma.setting.createMany({
+          data: [{ key: legalDraftKey, value }],
+          skipDuplicates: true,
+        })
+      : await this.prisma.setting.updateMany({
+          where: { key: legalDraftKey, value: { path: ["revision"], equals: input.revision } },
+          data: { value },
+        });
+    if (result.count !== 1) {
+      throw new ConflictException("El borrador ha cambiado. Vuelve a cargarlo antes de guardar.");
+    }
+    return value;
+  }
+
+  async publishLegalDraft(revision: number, actorId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      // Saving the draft and publishing it must agree on exactly the reviewed revision.
+      const [row] = await tx.$queryRaw<{ value: SaveLegalDraftDto }[]>`
+        SELECT "value" FROM "Setting" WHERE "key" = ${legalDraftKey} FOR UPDATE
+      `;
+      if (!row || row.value.revision !== revision) {
+        throw new ConflictException("Revisa el borrador actual antes de publicar.");
+      }
+
+      const existing = await tx.setting.findUnique({ where: { key: publishedLegalKey } });
+      if (existing?.value && typeof existing.value === "object" &&
+        !Array.isArray(existing.value) && existing.value.revision === revision) {
+        return existing.value;
+      }
+
+      const draft = row.value;
+      const required = {
+        "Nombre o razón social": draft.legalName,
+        NIF: draft.taxId,
+        "Domicilio fiscal": draft.fiscalAddress,
+        Privacidad: draft.privacy,
+        "Condiciones de venta": draft.terms,
+        "Aviso legal": draft.legalNotice,
+      };
+      const missing = Object.entries(required)
+        .filter(([, text]) => !text.trim())
+        .map(([label]) => label);
+      if (!isEmail(draft.contactEmail.trim())) missing.push("Correo de contacto válido");
+      if (missing.length) {
+        throw new BadRequestException(`Completa estos campos antes de publicar: ${missing.join(", ")}.`);
+      }
+
+      const value = { ...draft, publishedAt: new Date().toISOString() };
+      await tx.setting.upsert({
+        where: { key: publishedLegalKey },
+        create: { key: publishedLegalKey, value },
+        update: { value },
+      });
+      await tx.auditLog.create({
+        data: { actorId, action: "settings.legal.publish", entity: "setting",
+          entityId: publishedLegalKey, metadata: { revision, approved: true } },
+      });
+      return value;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+  }
+
+  async getLegalPublicationStatus() {
+    const stored = await this.prisma.setting.findUnique({ where: { key: publishedLegalKey } });
+    const value = stored?.value;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return { publication: null };
+    return { publication: { revision: value.revision, publishedAt: value.publishedAt } };
+  }
+
+  async getPublishedLegalContent() {
+    const stored = await this.prisma.setting.findUnique({ where: { key: publishedLegalKey } });
+    if (!stored) throw new NotFoundException("Todavía no hay información legal publicada.");
+    return stored.value;
+  }
 
   async getTaxRate() {
     const setting = await this.prisma.setting.findUnique({

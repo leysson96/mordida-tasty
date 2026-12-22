@@ -8,6 +8,7 @@ import {
   ParseEnumPipe,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UploadedFile,
@@ -56,6 +57,7 @@ import {
 import { PromotionsService } from "../promotions/promotions.service";
 import { DeliveryZonesService } from "../settings/delivery-zones.service";
 import { SettingsService } from "../settings/settings.service";
+import { PublishLegalDraftDto, SaveLegalDraftDto } from "../settings/legal-draft.dto";
 import {
   BrandLogoVariant,
   UploadedImageFile,
@@ -1038,6 +1040,21 @@ export class AdminController {
       userAgent: request.headers["user-agent"],
     });
     return zone;
+  }
+
+  @Get("settings/legal-draft")
+  getLegalDraft() {
+    return this.settingsService.getLegalDraft();
+  }
+
+  @Put("settings/legal-draft")
+  saveLegalDraft(@Body() dto: SaveLegalDraftDto) {
+    return this.settingsService.saveLegalDraft(dto);
+  }
+
+  @Put("settings/legal-publication")
+  publishLegalDraft(@Body() dto: PublishLegalDraftDto, @CurrentUser() user: { id: string }) {
+    return this.settingsService.publishLegalDraft(dto.revision, user.id);
   }
 
   @Patch("settings/site-content")

@@ -4,6 +4,7 @@ import { CookieBanner } from "../components/cookie-banner";
 import { GoogleAnalytics } from "../components/google-analytics";
 import { GoogleConsentDefaults } from "../components/google-consent-defaults";
 import { SiteHeader } from "../components/site-header";
+import { SiteFooter } from "../components/site-footer";
 import { brandConfig } from "../lib/brand";
 import "./globals.css";
 
@@ -43,6 +44,7 @@ export default function RootLayout({
         <CartProvider>
           <SiteHeader />
           {children}
+          <SiteFooter />
           <CookieBanner />
         </CartProvider>
       </body>

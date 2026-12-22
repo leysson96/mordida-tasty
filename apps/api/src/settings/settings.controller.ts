@@ -12,6 +12,16 @@ export class SettingsController {
     private readonly promotionsService: PromotionsService,
   ) {}
 
+  @Get("legal/status")
+  legalPublicationStatus() {
+    return this.settingsService.getLegalPublicationStatus();
+  }
+
+  @Get("legal")
+  publishedLegalContent() {
+    return this.settingsService.getPublishedLegalContent();
+  }
+
   @Get("public")
   async publicSettings() {
     const [
