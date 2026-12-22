@@ -83,7 +83,7 @@ test("product fallback remains available on CDN failure", async ({ page }) => {
   const card = page.locator(".product-card", { hasText: "Mordida Smash" });
   await card.scrollIntoViewIfNeeded();
   await expect(card.locator(".image-fallback")).toBeVisible();
-  await expect(card.getByTitle("Anadir al carrito")).toBeVisible();
+  await expect(card.getByTitle("Añadir al carrito")).toBeVisible();
 });
 
 test("local images keep their existing Next delivery", async ({ page }) => {

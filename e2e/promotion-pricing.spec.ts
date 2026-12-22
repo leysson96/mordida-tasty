@@ -24,7 +24,7 @@ test("active promotion appears in menu and keeps discounted price in cart", asyn
   await expect(productCard.getByText("11,90 €")).toBeVisible();
   await expect(productCard.getByText("10,71 €")).toBeVisible();
 
-  await productCard.getByTitle("Anadir al carrito").click();
+  await productCard.getByTitle("Añadir al carrito").click();
   await page.getByRole("link", { name: /Carrito con 1 productos/i }).click();
 
   await expect(page.getByRole("heading", { name: "Tu pedido" })).toBeVisible();

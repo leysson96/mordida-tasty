@@ -14,7 +14,7 @@ test("home renders menu on desktop and mobile", async ({ page }, testInfo) => {
   await expect(
     page.getByRole("heading", { name: "Mordida Smash", exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("link", { name: /Como llegar/i })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Cómo llegar/i })).toBeVisible();
 
   await expectHealthyPage(page);
   await capture(page, testInfo, "home");
@@ -215,7 +215,7 @@ async function openCheckoutWithCart(page: Page) {
   const productCard = page.locator(".product-card", {
     hasText: "Mordida Smash",
   });
-  await productCard.getByTitle("Anadir al carrito").click();
+  await productCard.getByTitle("Añadir al carrito").click();
   await expect(
     page.getByRole("link", { name: /Carrito con 1 productos/i }),
   ).toBeVisible();

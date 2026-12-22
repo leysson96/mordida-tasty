@@ -207,7 +207,7 @@ export function MenuClient({ initialMenu, initialSettings, initialTime }: {
             <div>
               <dt>
                 <MapPin aria-hidden="true" size={16} />
-                Envio
+                Envío
               </dt>
               <dd>{publicSettings ? formatMoney(publicSettings.deliveryFeeCents) : "Sin confirmar"}</dd>
             </div>
@@ -251,7 +251,7 @@ export function MenuClient({ initialMenu, initialSettings, initialTime }: {
           </div>
         ) : categories.length === 0 ? (
           <div className="empty-state menu-empty-state">
-            La carta todavia no tiene productos disponibles.
+            La carta todavía no tiene productos disponibles.
           </div>
         ) : (
           <>
@@ -328,7 +328,7 @@ export function MenuClient({ initialMenu, initialSettings, initialTime }: {
                             className="icon-button primary"
                             disabled={!product.available}
                             onClick={() => addItem(product)}
-                            title="Anadir al carrito"
+                            title="Añadir al carrito"
                             aria-label={`Añadir ${product.name} al carrito`}
                           >
                             <Plus aria-hidden="true" size={20} />
@@ -340,7 +340,7 @@ export function MenuClient({ initialMenu, initialSettings, initialTime }: {
                 ))
               ) : (
                 <div className="empty-state menu-empty-state">
-                  No hay productos disponibles en esta categoria.
+                  No hay productos disponibles en esta categoría.
                 </div>
               )}
             </section>
@@ -354,7 +354,7 @@ export function MenuClient({ initialMenu, initialSettings, initialTime }: {
             {showLocation && (
               <article className="visit-panel">
                 <div>
-                  <p className="eyebrow">Ubicacion</p>
+                  <p className="eyebrow">Ubicación</p>
                   <h2>{siteContent.locationTitle}</h2>
                   <p>{siteContent.locationText}</p>
                 </div>
@@ -373,7 +373,7 @@ export function MenuClient({ initialMenu, initialSettings, initialTime }: {
                       rel="noreferrer"
                     >
                       <Navigation aria-hidden="true" size={18} />
-                      Como llegar
+                      Cómo llegar
                     </a>
                   )}
                   <a className="button secondary" href="#menu">
@@ -386,7 +386,6 @@ export function MenuClient({ initialMenu, initialSettings, initialTime }: {
 
             {showAbout && (
               <article className="about-panel">
-                <p className="eyebrow">Nosotros</p>
                 <h2>{siteContent.aboutTitle}</h2>
                 <p>{siteContent.aboutText}</p>
                 <div className="about-signature">
@@ -488,7 +487,7 @@ function FeaturedPromotionCarousel({ promotions }: { promotions: VisiblePromotio
             type="button"
             aria-label="Promoción anterior"
             onClick={selectPrevious}
-            title="Promocion anterior"
+            title="Promoción anterior"
           >
             <ChevronLeft aria-hidden="true" size={22} />
           </button>
@@ -510,7 +509,7 @@ function FeaturedPromotionCarousel({ promotions }: { promotions: VisiblePromotio
             type="button"
             aria-label="Promoción siguiente"
             onClick={selectNext}
-            title="Promocion siguiente"
+            title="Promoción siguiente"
           >
             <ChevronRight aria-hidden="true" size={22} />
           </button>

@@ -16,7 +16,7 @@ test("full storage block permits necessary-only consent, shopping and card check
   await page.goto("/");
   await page.getByRole("button", { name: "Solo necesarias" }).click({ timeout: 8000 });
   await expect(page.getByRole("status").filter({ hasText: "No se puede guardar el carrito" })).toBeVisible();
-  await page.getByTitle("Anadir al carrito").first().click();
+  await page.getByTitle("Añadir al carrito").first().click();
   await page.getByRole("link", { name: "Carrito con 1 productos" }).click();
   await page.getByTitle("Aumentar").click();
   await page.getByRole("link", { name: "Continuar" }).click();
@@ -50,7 +50,7 @@ for (const [label, stored, restored] of [
     }, { key, stored });
     await page.goto("/");
     const count = restored ? 3 : 1;
-    await page.getByTitle("Anadir al carrito").first().click();
+    await page.getByTitle("Añadir al carrito").first().click();
     await page.getByRole("link", { name: `Carrito con ${count} productos` }).click();
     await expect(page.getByRole("heading", { name: legacyLine.name })).toHaveCount(restored ? 1 : 0);
     await page.getByTitle("Aumentar").first().click();
@@ -80,7 +80,7 @@ for (const method of ["getItem", "setItem"] as const) {
     }, { key, method, legacyLine });
     await page.goto("/");
     await expect(page.getByRole("status").filter({ hasText: "No se puede guardar el carrito" })).toBeVisible();
-    await page.getByTitle("Anadir al carrito").first().click();
+    await page.getByTitle("Añadir al carrito").first().click();
     const count = method === "getItem" ? 1 : 3;
     await page.getByRole("link", { name: `Carrito con ${count} productos` }).click();
     await page.getByTitle("Aumentar").last().click();

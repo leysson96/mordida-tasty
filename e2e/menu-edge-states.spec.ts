@@ -55,7 +55,7 @@ test("promotion with unavailable product is hidden and product cannot be added",
     page.getByRole("region", { name: "Promociones activas" }),
   ).toHaveCount(0);
   await expect(productCard.getByText("Agotado")).toBeVisible();
-  await expect(productCard.getByTitle("Anadir al carrito")).toBeDisabled();
+  await expect(productCard.getByTitle("Añadir al carrito")).toBeDisabled();
 });
 
 test("empty menu shows a stable empty state", async ({ page }) => {
@@ -63,7 +63,7 @@ test("empty menu shows a stable empty state", async ({ page }) => {
   await page.goto("/");
 
   await expect(
-    page.getByText("La carta todavia no tiene productos disponibles."),
+    page.getByText("La carta todavía no tiene productos disponibles."),
   ).toBeVisible();
   await expect(page.locator(".product-card")).toHaveCount(0);
 });
@@ -105,7 +105,7 @@ for (const failingPath of ["/menu", "/settings/public"] as const) {
     });
     await expect(retry).toBeVisible();
     if (!menuFails) {
-      await card.getByTitle("Anadir al carrito").click();
+      await card.getByTitle("Añadir al carrito").click();
       await expect(page.getByRole("link", { name: /Carrito con 1 productos/ })).toBeVisible();
       await expect(page.getByRole("link", { name: "Ver la carta" })).toBeVisible();
     }
