@@ -24,3 +24,12 @@ gravedad alta (8,1/10) y primera versión corregida `1.53.1`. Confirman la
 coincidencia; no acreditan un ataque, despliegue ni cierre de la alerta.
 No se repitieron las pruebas locales en esta actualización documental.
 Aviso público: https://github.com/advisories/GHSA-mc5p-3gj7-h877
+
+## Cierre operativo
+
+Verificación y edición de cierre: 2026-12-24 10:14:53 +01:00 (Europe/Madrid).
+La API autenticada de GitHub confirmó `state: fixed` para Dependabot #54,
+con `fixed_at: 2026-12-24T09:11:09Z` y `dismissed_at: null`. El parche
+`46d0198` se verificó en `origin/main`; `npm audit` volvió a informar de cero
+vulnerabilidades. El usuario confirmó el despliegue en Render; no se verificó
+el identificador del despliegue desde el panel de Render.
